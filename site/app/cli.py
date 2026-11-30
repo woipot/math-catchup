@@ -38,7 +38,8 @@ def reset_demo(credentials_file,fixture_file):
     def fixture(day):
         tasks=[t for t in day.tasks if not t.warmup]
         item=next(i for t in tasks for i in t.items if i.kind=='number' and i.expected)
-        return {'id':day.id,'sections':[s['name'] for s in lesson_sections(day)],'warmups':[{'id':t.id,'table':t.table,'items':[{'id':i.id,'expected':i.expected} for i in t.items]} for t in day.tasks if t.warmup], 'item':{'id':item.id,'expected':item.expected},'paperTasks':[{'id':t.id,'number':t.number,'items':[i.id for i in t.items]} for t in tasks]}
+        table_item=next((i for t in tasks if t.source_table for i in t.items if i.kind=='cells'),None)
+        return {'id':day.id,'sections':[s['name'] for s in lesson_sections(day)],'warmups':[{'id':t.id,'table':t.table,'items':[{'id':i.id,'expected':i.expected} for i in t.items]} for t in day.tasks if t.warmup], 'item':{'id':item.id,'expected':item.expected},'tableItem':{'id':table_item.id,'expected':table_item.expected} if table_item else None,'paperTasks':[{'id':t.id,'number':t.number,'items':[i.id for i in t.items]} for t in tasks]}
     fixture_file.parent.mkdir(parents=True,exist_ok=True)
     fixture_file.write_text(json.dumps({'student_id':uid,'site':fixture(days[0]),'paper':fixture(days[1])},ensure_ascii=False),encoding='utf-8'); fixture_file.chmod(0o600)
 

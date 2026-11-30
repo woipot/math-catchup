@@ -25,7 +25,7 @@
 <ul class="block-overview">{% for s in sections %}<li><strong>{{ s.name }}</strong><span>{{ s.minutes }}{% if s.minutes and s.numbers %} · {% endif %}{% if s.numbers %}№ {{ s.numbers|join(', ') }}{% endif %}</span></li>{% endfor %}</ul>
 <p class="muted">Пиши ход решения. Ответы вводить не нужно — репетитор проверит листы.</p>
 </section>
-<details class="panel reference"><summary>Правила и примеры дня</summary>{% for s in sections %}{% for b in s.blocks if b.kind!='task' %}{{ learning_box(b) }}{% endfor %}{% endfor %}</details>
+<details class="panel reference"><summary>Теория дня</summary>{% for s in sections %}{% for b in s.blocks if b.kind!='task' %}{{ learning_box(b) }}{% endfor %}{% endfor %}</details>
 <section class="panel"><h2>Не понимаю задание</h2><label>Номер задания<select id="help-task"><option value="">Выбери задание</option>{% for s in sections %}{% for b in s.blocks if b.kind=='task' %}<option value="/help/{{ b.task.id }}" {% if b.task.control %}disabled{% endif %}>№ {{ b.task.number }}{{ " · контрольная" if b.task.control else "" }}</option>{% endfor %}{% endfor %}</select></label><button type="button" class="button secondary" id="help-open" {% if day.full_control %}disabled{% endif %}>Не понимаю</button></section>
 <section class="panel" id="paper-photos"><h2>Фотографии листов</h2><p class="muted">Нужно хотя бы 1 фото, всего до 10. Все записи должны быть видны.</p>{{ gallery(photos) }}
 <form class="photo-form stack" action="/api/day/{{ day.id }}/photos" method="post" enctype="multipart/form-data" data-limit="{{ [0,10-photos|length]|max }}"><label>Снять или выбрать фото<input type="file" name="photos" accept="image/jpeg,image/png,image/webp" capture="environment" multiple required {% if photos|length>=10 %}disabled{% endif %}></label><button class="button primary" {% if photos|length>=10 %}disabled{% endif %}>Загрузить фото</button><span class="upload-status" role="status"></span></form><small class="muted">Фото автоматически уменьшаются перед отправкой.</small></section>
@@ -34,7 +34,7 @@
 {% else %}
 <nav class="section-tabs" aria-label="Блоки занятия">{% for s in sections %}<a href="/day/{{ day.id }}?step=lesson&amp;block={{ loop.index0 }}" {% if block==loop.index0 %}aria-current="page"{% endif %}>{{ s.name }}</a>{% endfor %}</nav>
 {% if sections %}{{ online_section(sections[block]) }}{% endif %}
-<div class="block-navigation"><a class="button secondary" href="/day/{{ day.id }}?step={{ 'lesson' if block else 'mode' }}&amp;block={{ [0,block-1]|max }}">Назад</a><span>{{ block+1 }} / {{ sections|length }}</span><a class="button primary" href="/day/{{ day.id }}?step={{ 'lesson' if block+1<sections|length else 'submit' }}&amp;block={{ block+1 }}">Дальше</a></div>
+<div class="block-navigation"><a class="button secondary" href="/day/{{ day.id }}?step={{ 'lesson' if block else 'mode' }}&amp;block={{ [0,block-1]|max }}">Назад</a><span>{{ block+1 }} / {{ sections|length }}</span><a class="button primary" href="/day/{{ day.id }}?step={{ 'lesson' if block+1<sections|length else 'submit' }}&amp;block={{ block+1 }}">{{ 'Прочитал, к заданиям' if sections and sections[block].theory else 'Дальше' }}</a></div>
 {% endif %}
 {% elif step=='submit' %}
 <section class="panel finish-panel" id="finish"><span class="eyebrow">ПОСЛЕДНИЙ ШАГ · {{ 'БУМАГА' if log.mode=='paper' else 'САЙТ' }}</span><h2>{{ 'День сдан' if log.submitted else 'Как прошло занятие?' }}</h2>

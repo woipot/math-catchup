@@ -183,10 +183,34 @@ def square_grid(rows, columns):
     return f'<svg class="square-grid" xmlns="http://www.w3.org/2000/svg" width="{columns*size+2}" height="{rows*size+2}" viewBox="-1 -1 {columns*size+2} {rows*size+2}" role="img" aria-label="Сетка {rows} на {columns}"><g fill="none" stroke="#667078" stroke-width="1">{paths}</g></svg>'
 
 
+def segments(value):
+    entries=[]
+    for entry in value.removeprefix('ОТРЕЗКИ').strip().split(';'):
+        match=re.fullmatch(r'\s*([^:]+):\s*(\d+(?:[,.]\d+)?)\s*(?:\(([^)]+)\))?\s*',entry)
+        if not match: raise ValueError('Malformed segment: '+entry)
+        entries.append((match[1].strip(),float(match[2].replace(',','.')),match[3] or ''))
+    if len(entries)!=2 or min(e[1] for e in entries)<=0: raise ValueError('Two positive segments required')
+    maximum=max(e[1] for e in entries)
+    x=85; length=280; body=''
+    short=min(e[1] for e in entries)/maximum*length
+    caption=next((e[2] for e in entries if e[2]),'')
+    if caption:
+        body+=f'<path d="M{x+short} 39 V31 H{x+length} V39" fill="none" stroke="#596773" stroke-dasharray="3 2"/>'
+        body+=label(x+(short+length)/2,21,caption,12)
+    for i,(name,number,_) in enumerate(entries):
+        y=49+i*44; width=number/maximum*length
+        body+=label(x-12,y+16,name,14,'end')
+        body+=f'<rect class="segment-bar" x="{x}" y="{y}" width="{width}" height="23" fill="#dce4e9" stroke="#46535e"/>'
+        body+=label(x+width+12,y+16,format(number,'g'),14,'start')
+    return svg(420,130,body).replace('role="img"','role="img" aria-label="'+html.escape(value,quote=True)+'"')
+
+
 def special(token,filled=False,notebook=False):
     cells=re.fullmatch(r'\[КЛЕТКИ (\d+)×(\d+)\]',token)
     if cells: return square_grid(*map(int,cells.groups()))
     value=token.strip('[]').strip()
+    if value.startswith('ОТРЕЗКИ'):
+        return segments(value)
     if value.startswith("ТОЧКИ"):
         r,c=map(int,re.search(r"(\d+)\s*[×xх]\s*(\d+)",value).groups())
         return dots(r,c)

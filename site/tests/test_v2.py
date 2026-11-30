@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import unittest
 from jinja2 import Environment,FileSystemLoader,select_autoescape
-from app.content import lookup,check,render_text,holiday_date
+from app.content import lookup,check,render_text,render_prose,holiday_date
 from app.config import ROOT,CONTENT_ROOT
 from app.lesson import lesson_sections,required_items
 from app.answers import item_state
@@ -22,6 +22,7 @@ class V2Tests(unittest.TestCase):
         self.assertEqual(holiday_date('3 января — повторение','2026-12',date(2000,1,1)),date(2027,1,3))
     def test_bonus_required_items_and_collapse(self):
         env=Environment(loader=FileSystemLoader(ROOT/'app/templates'),autoescape=select_autoescape());env.filters['math']=render_text
+        env.filters['prose']=render_prose
         for day in lookup()[0].values():
             bonus=[t for t in day.tasks if t.bonus];required=required_items(day)
             self.assertFalse(set(i.id for t in bonus for i in t.items)&set(i.id for i in required))
@@ -50,7 +51,7 @@ class V2Tests(unittest.TestCase):
         for item in task.items:
             self.assertEqual(item.fields,['Основание','Показатель']);self.assertTrue(check(item,item.expected));self.assertFalse(check(item,[item.expected[1],item.expected[0]]))
         squares=lookup()[1]['2026-12-w3-d3-t5'][1]
-        self.assertEqual([i.expected for i in squares.items],[[str(n*n)] for n in range(1,16)])
+        self.assertEqual([i.expected for i in squares.items],[[str(n*n)] for n in range(3,16)])
         self.assertTrue(squares.squares)
         ordinary=lookup()[1]['2026-12-w3-d3-t3'][1]
         self.assertTrue(all(len(i.fields)==1 for i in ordinary.items))

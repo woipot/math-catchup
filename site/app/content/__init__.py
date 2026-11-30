@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import re
 import tempfile
-from .engine import model, generators, specials
+from .engine import model, generators, specials, content_html
 from ..config import CONTENT_ROOT
 
 @dataclass
@@ -25,8 +25,9 @@ class Item:
     topic: str = ''
     written: bool = False
     choices: dict = field(default_factory=dict)
+    validators: list = field(default_factory=list)
     def public(self):
-        return {k:v for k,v in asdict(self).items() if k not in ('expected','key')}
+        return {k:v for k,v in asdict(self).items() if k not in ('expected','key','validators')}
 
 @dataclass
 class Task:
@@ -41,6 +42,9 @@ class Task:
     bonus: bool = False
     control: bool = False
     squares: bool = False
+    source_table: dict = field(default_factory=dict)
+    samples: list = field(default_factory=list)
+    notes: list = field(default_factory=list)
 
 @dataclass
 class Lesson:
@@ -61,7 +65,7 @@ class Lesson:
 NUM = r'-?\d+(?:[ \u00a0\u202f]\d{3})*(?:[,.]\d+)?'
 
 def normalize(value):
-    return re.sub(r'\s+', '', str(value)).replace(',', '.').replace('−','-').replace('×','*').replace('·','*').replace(':','/').strip(';')
+    return re.sub(r'\s+', '', str(value)).lower().replace(',', '.').replace('−','-').replace('×','*').replace('·','*').replace('x','*').replace('х','*').replace(':','/').strip(';')
 
 def decimal(value):
     return Decimal(normalize(value))
@@ -87,6 +91,11 @@ def arithmetic(text):
 def check(item, values):
     if item.kind == 'manual': return None
     try:
+        if item.kind == 'cells':
+            if len(values)!=len(item.expected) or len(item.validators)!=len(values):return False
+            results=[check_cell(v,e,mode) for v,e,mode in zip(values,item.expected,item.validators)]
+            if False in results:return False
+            return None if None in results else True
         if item.kind == 'remainder' and len(values)==1:
             m=re.fullmatch(r'\s*(\d+)\s*\(?\s*ост\.?\s*(\d+)\s*\)?\s*',values[0],re.I)
             if m: values=list(m.groups())
@@ -110,21 +119,54 @@ def check(item, values):
     except (InvalidOperation,ValueError,SyntaxError,ZeroDivisionError,IndexError,TypeError,OverflowError):
         return False
 
+
+def valid_values(item, values):
+    if not isinstance(values,list) or not 1<=len(values)<=10:return False
+    for index,value in enumerate(values):
+        if not isinstance(value,str) or len(value)>3000:return False
+        allow_blank=item.kind=='cells' and index<len(item.validators) and item.validators[index]=='mark'
+        if not value.strip() and not allow_blank:return False
+    return True
+
 def render_text(text,filled=False):
-    if filled:
-        text=re.sub(r"\s*\((?:заполненный|в правиле — заполненный)[^)]*\)","",text)
-    result=[]
-    for piece in re.split(r'(\[[^\]]+\])',text.replace('`','')):
-        if piece.startswith('['):
-            if piece.startswith('[ГЕН'): continue
-            try: result.append(specials.special(piece,filled=filled,notebook=True))
-            except (ValueError,AttributeError,TypeError):
-                result.append('<span class="paper-token">'+html.escape(piece.strip('[]'))+' · реши на бумаге</span>')
-        else:
-            value=model.math_markup(html.escape(piece))
-            value=re.sub(r'\*\*(.+?)\*\*',r'<strong>\1</strong>',value)
-            result.append(value.replace('\n','<br>'))
-    return ''.join(result)
+    return content_html.inline(text,filled=filled,notebook=True).replace('\n','<br>')
+
+
+def render_prose(text):
+    return content_html.prose(content_html.student_text(text),notebook=True)
+
+
+def check_cell(value, expected, mode):
+    value=value.strip(); expected=expected.strip()
+    if mode=='manual':return None
+    if mode=='yesno':
+        verdict=lambda s: 'да' if re.match(r'^(?:да\b|✓|✔)',s.lower()) else 'нет' if re.match(r'^(?:нет\b|✗|✘)',s.lower()) else ''
+        return bool(verdict(value)) and verdict(value)==verdict(expected)
+    if mode=='mark':
+        mark=lambda s: '✓' if s.strip().lower() in ('✓','✔','+','да') else '' if s.strip().lower() in ('','нет','-','−') else '?'
+        return mark(value)==mark(expected)
+    if mode in ('factors','prime_factors','product'):
+        expression=normalize(model.power_expression(value)).replace('^','**')
+        if mode=='product':
+            if not re.fullmatch(r'\d+\*\d+',expression):return False
+            return sorted(map(int,expression.split('*')))==sorted(map(int,normalize(expected).split('*')))
+        if len(expression)>500 or not re.fullmatch(r'\d+(?:\*\*\d+)?(?:\*\d+(?:\*\*\d+)?)*',expression):return False
+        terms=re.findall(r'(\d+)(?:\*\*(\d+))?',expression)
+        if any(int(base)<1 or int(base)>10**12 or not 1<=int(power or 1)<=100 for base,power in terms):return False
+        factors=[int(base) for base,power in terms for _ in range(int(power or 1))]
+        if len(factors)<2:return False
+        import math
+        if math.prod(factors)!=arithmetic(re.split(r'\s*\(',expected)[0]):return False
+        if mode=='prime_factors':
+            if not all(n>=2 and all(n%d for d in range(2,math.isqrt(n)+1)) for n in factors):return False
+        return True
+    if mode=='sum':
+        return bool(re.fullmatch(r'\d+(?:\+\d+)+',normalize(value))) and sorted(normalize(value).split('+'))==sorted(normalize(expected).split('+'))
+    if mode=='equation':return normalize(value)==normalize(expected)
+    if mode=='approx':
+        return arithmetic(re.split(r'≈|=',value)[-1])==arithmetic(expected)
+    if mode=='number':return decimal(value).is_finite() and decimal(value)==decimal(expected)
+    return normalize(value).strip('.')==normalize(expected).strip('.')
 
 def student_task_text(task):
     if '[ГЕН' not in task.text: return task.text
@@ -159,13 +201,13 @@ def make_item(task_id,label,q,a,intro,topic):
         item.expected=['да' if n%d==0 else 'нет' for d in divisors]
         return item
     if 'Запиши степенью' in intro:
-        factors=[arithmetic(v) for v in q.split('·')]
+        factors=[arithmetic(v) for v in q.split('=')[0].split('·')]
         if factors and all(v==factors[0] for v in factors):
             item.kind='power'; item.fields=['Основание','Показатель']; item.expected=[str(factors[0]),str(len(factors))]; return item
     if 'степенью и числом' in context:
         item.kind='power'; item.fields=['Основание','Показатель','Число']; item.expected=['4','4','256']; return item
     if 'Сравни (поставь' in intro:
-        left,right=q.split(' и '); a1,b1=arithmetic(left),arithmetic(right)
+        left,right=re.split(r' и |_{2,}',q); a1,b1=arithmetic(left),arithmetic(right)
         item.kind='signs'; item.fields=['Знак']; item.choices={'Знак':['>','<','=']}; item.expected=['>' if a1>b1 else '<' if a1<b1 else '=']; return item
     if '135 конфет' in q and 'Если можно' in q:
         item.kind='signs'; item.fields=['В 9 коробок?','По сколько в 9','В 2 коробки?','В 5 коробок?','По сколько в 5']
@@ -236,6 +278,58 @@ def make_item(task_id,label,q,a,intro,topic):
     else: item.expected=[key]
     return item
 
+
+def compile_table(task, block, topic):
+    table=model.task_table(block.text)
+    answers=dict(model.parts(block.answer)[1])
+    task.source_table=table
+    task.intro=block.text.splitlines()[0]
+    for index,row in enumerate(table['rows']):
+        if row['sample']:continue
+        label=row['label']
+        key=answers.get(label,block.answer if not answers else '')
+        fields=[table['headers'][c] for c in row['blanks']]
+        values=[v.strip(' .;') for v in key.split(';') if v.strip(' .;')]
+        modes=[]; manual=False
+        if fields==['Сумма (+)','Произведение (·)']:
+            values=['✓',''] if key.strip(' .;')=='сумма' else ['','✓']
+            modes=['mark','mark']
+        elif 'Проба' in fields:
+            # A prose trial needs the tutor; the numeric quotient still gets
+            # checked before the row can be submitted for manual review.
+            values=['',numeric_key(key)];modes=['manual','number']
+            note='Пробу проверит репетитор. Число в колонке «Ответ» проверяется автоматически.'
+            if note not in task.notes:task.notes.append(note)
+        elif 'Прикидка' in fields:
+            nums=re.findall(NUM,re.sub(r'\([^)]*\)','',key))
+            values=nums;modes=['approx','number']
+        elif 'На сколько больше' in fields:
+            values=re.findall(NUM,key);modes=['number','number']
+        if not modes:
+            for column,expected in zip(row['blanks'],values):
+                heading=table['headers'][column].lower()
+                if 'простые множители?' in heading or heading.endswith('множители?'):mode='yesno'
+                elif 'простые множители' in heading:mode='prime_factors'
+                elif 'на множители' in heading:mode='factors'
+                elif 'по разрядам' in heading:mode='sum'
+                elif 'Умножение'==table['headers'][column] or 'Повернул' in table['headers'][column]:mode='product'
+                elif '=' in expected:mode='equation'
+                elif re.fullmatch(NUM,expected):mode='number'
+                elif re.match(r'^(да|нет)\b',expected):mode='yesno'
+                elif re.fullmatch(r'[а-яё, ]+',expected,re.I):mode='words'
+                else:manual=True;mode='words'
+                modes.append(mode)
+        if len(values)!=len(fields):raise ValueError(f'Table key/cell mismatch {task.id} {label}: {values} / {fields}')
+        values=[re.split(r'\s+\((?:или|например)\b',v)[0] if mode in ('factors','prime_factors') else v for v,mode in zip(values,modes)] if not manual else values
+        itemid=task.id+'-i'+(label or str(index+1))
+        row['item_id']=itemid
+        item=Item(itemid,label,'; '.join(h+': '+c for h,c in zip(table['headers'],row['cells']) if c),
+                  kind='manual' if manual else 'cells',fields=fields,expected=values,key=key,topic=topic,validators=modes)
+        for heading,mode in zip(fields,modes):
+            if mode=='yesno':item.choices[heading]=['да','нет']
+            elif mode=='mark':item.choices[heading]=['✓','нет']
+        task.items.append(item)
+
 def compile_day(month,week,day,when,source):
     dayid=f'{month}-w{week}-d{day.number}'
     # A combined key at the end of a control work belongs to all labelled tasks.
@@ -254,12 +348,19 @@ def compile_day(month,week,day,when,source):
         for b in s.blocks:
             if b.kind!='task': blocks.append({'kind':b.kind,'text':b.text,'label':b.label}); continue
             tid=dayid+'-t'+str(b.number)
-            text=re.sub(r'\n(?:Строка|Внизу).*','',b.text)
+            text=content_html.student_text(re.sub(r'\n(?:Строка|Внизу).*','',b.text))
+            samples=[line for line in text.splitlines() if line.startswith(('Образец:', 'Образец проверки:'))]
+            notes=[line for line in text.splitlines() if line.startswith('Подсказка:')]
+            text='\n'.join(line for line in text.splitlines() if line not in samples+notes)
+            text=re.sub(r'\s*`?\[ЛИНИИ \d+\]`?', '',text)
             intro,qp=model.parts(text)
             task=Task(tid,b.number,intro,text,[],warmup='Разминка' in s.title or ('Каникулы' in day.title and b.number==1),table='[ТАБЛИЦА' in text,bonus=s.bonus,control=day.control or s.control)
+            task.samples=samples;task.notes=notes
             topic=topic_for(day.title,s.title,text)
             tokens=re.findall(r'\[ГЕН[^\]]+\]',text)
-            if tokens:
+            if model.task_table(text):
+                compile_table(task,b,topic)
+            elif tokens:
                 task.intro=re.sub(r'`?\[ГЕН[^\]]+\]`?','',intro).strip()
                 for token in tokens:
                     try: rows=generators.generate(token)
@@ -276,7 +377,7 @@ def compile_day(month,week,day,when,source):
             elif 'Таблица квадратов' in text:
                 task.squares=True
                 task.intro='Таблица квадратов — заполни.'
-                task.items=[Item(tid+f'-i{n}',str(n),f'{n}²',expected=[str(n*n)],key=str(n*n),topic='Степени') for n in range(1,16)]
+                task.items=[Item(tid+f'-i{n}',str(n),f'{n}²',expected=[str(n*n)],key=str(n*n),topic='Степени') for n in range(3,16)]
             elif 'Поставь «+»' in text:
                 task.intro=intro
                 for n in [126,235,340,999,1002,4515,7380,28]:

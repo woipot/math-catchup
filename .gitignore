@@ -38,6 +38,12 @@ site/qa/screenshots/*
 !site/qa/screenshots/preview-tutor-1280.png
 !site/qa/screenshots/live-paper-photos-390.png
 !site/qa/screenshots/live-scheduled-reviews-390.png
+!site/qa/screenshots/live-theory-390.png
+!site/qa/screenshots/live-theory-1280.png
+!site/qa/screenshots/live-table-task-390.png
+!site/qa/screenshots/live-table-task-1280.png
+!site/qa/screenshots/live-paper-theory-390.png
+!site/qa/screenshots/live-paper-theory-1280.png
 site/backups-export/
 _src/old_day3_*
 _src/План_на_год.html

@@ -3,7 +3,7 @@ import json
 def solution_text(item):
     # parts() preserves punctuation separating labelled answers in the PDF source.
     # Clean it here too: saved review snapshots may contain the original key.
-    key=item.key.rstrip(' ;\t\r\n').lstrip()
+    key=item.key.rstrip(' ;.\t\r\n').lstrip()
     if key: return key
     values=[str(value).strip(' ;\t\r\n') for value in item.expected]
     if item.kind=='remainder' and len(values)==2:

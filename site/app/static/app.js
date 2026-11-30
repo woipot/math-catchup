@@ -1,26 +1,27 @@
 'use strict';
 const csrf=document.querySelector('meta[name="csrf-token"]')?.content||'';
+const answerControls=form=>[...form.elements].filter(el=>el.name==='value');
 const toast=(message)=>{const el=document.getElementById('toast');el.textContent=message;el.hidden=false;clearTimeout(el._timer);el._timer=setTimeout(()=>el.hidden=true,5500)};
 async function api(url,payload){const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(payload||{}),credentials:'same-origin'});let data;try{data=await response.json()}catch{throw new Error('Не удалось сохранить. Обнови страницу и проверь результат.')};if(!response.ok)throw new Error(typeof data.detail==='string'?data.detail:'Проверь заполненные поля');return data}
 for(const el of document.querySelectorAll('[data-autosubmit]'))el.addEventListener('change',()=>el.form.submit());
 for(const form of document.querySelectorAll('.answer-form')){
- if(form.dataset.done==='true')for(const input of form.querySelectorAll('input,textarea,select'))input.disabled=true;
+ if(form.dataset.done==='true')for(const input of answerControls(form))input.disabled=true;
  form.addEventListener('submit',async(event)=>{
   event.preventDefault();const button=form.querySelector('button');if(button.disabled)return;button.disabled=true;
   // Cancel a pending smooth focus scroll before the request yields to the browser.
   window.scrollTo({left:window.scrollX,top:window.scrollY,behavior:'instant'});
   const status=form.querySelector('.answer-status');const solution=form.querySelector('.solution');let position;
-  try{const data=await api(form.dataset.endpoint,{values:[...form.querySelectorAll('[name="value"]')].map(el=>el.value.trim())});
+  try{const data=await api(form.dataset.endpoint,{values:answerControls(form).map(el=>el.value.trim())});
    position={left:window.scrollX,top:window.scrollY};
-   const manual=form.dataset.kind==='manual';status.className='answer-status '+(data.correct===true||data.correct===1?'good':data.correct===false||data.correct===0?'bad':'');
+   const manual=data.correct===null;status.className='answer-status '+(data.correct===true||data.correct===1?'good':data.correct===false||data.correct===0?'bad':'');
    status.textContent=manual?'Сохранено · проверит репетитор':data.correct?'✓ Верно':data.done?'✗ Вернёмся к этому примеру':'✗ Попробуй ещё раз';
    if(data.solution){solution.textContent='Правильный ответ: '+data.solution;solution.hidden=false}
-   if(data.done){form.dataset.done='true';button.textContent='Сохранено';for(const input of form.querySelectorAll('input,textarea,select'))input.disabled=true;if(data.due)status.textContent+=' · повтор '+data.due}
+   if(data.done){form.dataset.done='true';button.textContent='Сохранено';for(const input of answerControls(form))input.disabled=true;if(data.due)status.textContent+=' · повтор '+data.due}
    else button.textContent='Попробовать ещё';
   }catch(error){position={left:window.scrollX,top:window.scrollY};status.textContent=error.message;status.className='answer-status bad'}finally{
    button.disabled=form.dataset.done==='true';status.tabIndex=-1;
    if(form.contains(document.activeElement)||document.activeElement===document.body){
-    const next=form.dataset.done==='true'?status:form.querySelector('[name="value"]:not(:disabled)');
+    const next=form.dataset.done==='true'?status:answerControls(form).find(el=>!el.disabled);
     (next||status).focus({preventScroll:true});
    }
    // Feedback can resize the card and move the browser's scroll anchor.
@@ -80,10 +81,10 @@ if(trainer){
 for(const form of document.querySelectorAll('.answer-form,[data-submission]')){
  const day=document.querySelector('[data-day-id]')?.dataset.dayId||'';
  const key='lesson-draft:'+document.body.dataset.userId+':'+day+':'+(form.dataset.endpoint||'submission');
- const controls=[...form.querySelectorAll('input:not([type="hidden"]),textarea,select')];
+ const controls=[...form.elements].filter(el=>el.matches('input:not([type="hidden"]),textarea,select'));
  try{const saved=JSON.parse(sessionStorage.getItem(key)||'null');if(saved&&form.dataset.done!=='true')controls.forEach((el,n)=>{if(saved[n]!==undefined){if(el.type==='radio')el.checked=saved[n];else el.value=saved[n]}})}catch{}
  const save=()=>{try{if(form.dataset.done==='true')sessionStorage.removeItem(key);else sessionStorage.setItem(key,JSON.stringify(controls.map(el=>el.type==='radio'?el.checked:el.value)))}catch{}};
- form.addEventListener('input',save);form.addEventListener('change',save);window.addEventListener('pagehide',save);
+ for(const control of controls){control.addEventListener('input',save);control.addEventListener('change',save)}window.addEventListener('pagehide',save);
 }
 document.getElementById('help-open')?.addEventListener('click',()=>{const path=document.getElementById('help-task').value;if(path)location.href=path;else toast('Сначала выбери номер задания')});
 const viewer=document.getElementById('photo-viewer');let photoAngle=0;

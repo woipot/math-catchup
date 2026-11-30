@@ -5,7 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 import unittest
 from jinja2 import Environment,FileSystemLoader,select_autoescape
-from app.content import Lesson,Task,Item,holiday_date,render_text
+from app.content import Lesson,Task,Item,holiday_date,render_text,render_prose
 from app.lesson import lesson_sections,day_pdf
 from app.answers import item_state
 from app.config import ROOT
@@ -23,6 +23,7 @@ class LessonPresentationTests(unittest.TestCase):
             {'title':'Бонус — если есть силы','blocks':[{'kind':'task','task':self.extra}]}],'SECRET_TUTOR','/content/2026-12_Test/Неделя_8_содержание.md')
         self.env=Environment(loader=FileSystemLoader(ROOT/'app/templates'),autoescape=select_autoescape())
         self.env.filters['math']=render_text;self.env.filters['jsonloads']=json.loads
+        self.env.filters['prose']=render_prose
 
     def html(self,step,mode='paper',photos=None,pdf=False,block=0):
         return self.env.get_template('day.html').render(

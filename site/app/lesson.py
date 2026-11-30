@@ -4,7 +4,7 @@ from . import config
 
 
 def public_task(task):
-    return {k:getattr(task,k) for k in ('id','number','intro','warmup','table','unavailable','bonus','control','squares')} | {'items':[i.public() for i in task.items]}
+    return {k:getattr(task,k) for k in ('id','number','intro','warmup','table','unavailable','bonus','control','squares','source_table','samples','notes')} | {'items':[i.public() for i in task.items]}
 
 
 def lesson_sections(day):
@@ -14,14 +14,15 @@ def lesson_sections(day):
         blocks=[({'kind':'task','task':public_task(b['task'])} if 'task' in b else b)
                 for b in section['blocks'] if 'task' not in b or not b['task'].warmup]
         if not blocks: continue
-        if not any(b['kind']=='task' for b in blocks):
+        is_theory=section['title'].startswith('Теория')
+        if not any(b['kind']=='task' for b in blocks) and not is_theory:
             pending+=blocks
             continue
         title=section['title'] or 'Занятие'
         if any(b.get('task') and b['task'].warmup for b in section['blocks']):
             title=title.replace('Разминка и повторение','Повторение').replace('Разминка','После разминки')
         name,_,minutes=title.partition('≈')
-        sections.append({'bonus':section.get('bonus','Бонус' in title),'control':section.get('control',False),'title':title,'name':name.strip(),'minutes':minutes.strip(),
+        sections.append({'theory':is_theory,'bonus':section.get('bonus','Бонус' in title),'control':section.get('control',False),'title':title,'name':name.strip(),'minutes':minutes.strip(),
                          'blocks':pending+blocks,'numbers':[b['task']['number'] for b in blocks if b['kind']=='task']})
         pending=[]
     if pending:

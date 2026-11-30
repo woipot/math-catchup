@@ -11,7 +11,7 @@ parser.add_argument('--engine',type=Path,default=root.parent/'_src/december')
 args=parser.parse_args()
 target=root/'app/content/engine'
 manifest={}
-for name in ['model.py','generators.py','specials.py']:
+for name in ['model.py','generators.py','specials.py','content_html.py']:
     source=args.engine/name
     data=source.read_bytes()
     (target/name).write_bytes(data)

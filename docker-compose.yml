@@ -1,7 +1,9 @@
 name: math-journal
 x-app: &app
   image: math-journal-site:local
-  build: ./site
+  build:
+    context: .
+    dockerfile: site/Dockerfile
   init: true
   restart: unless-stopped
   user: '10001:10001'

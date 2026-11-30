@@ -21,7 +21,7 @@ const base=process.env.BASE_URL||'http://localhost:8410';const screenshots=[];co
  page.on('pageerror',error=>failures.push(error.message));
  async function login(role){await page.goto(base+'/login');await page.locator('[name="login"]').fill('qa_'+role);await page.locator('[name="password"]').fill(passwords[role]);await Promise.all([page.waitForURL(url=>!url.pathname.includes('login')),page.getByRole('button',{name:'Войти',exact:true}).click()])}
  async function logout(){await Promise.all([page.waitForURL('**/login'),page.locator('form[action="/logout"] button:visible').click()])}
- async function shot(name){for(const width of [390,1280]){await page.setViewportSize({width,height:900});const file=`live-${name}-${width}.png`;await page.locator('img').evaluateAll(async images=>Promise.all(images.map(img=>{img.loading='eager';return img.decode().catch(()=>{})})));await page.evaluate(async()=>{await document.fonts.ready;await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))});await page.screenshot({path:path.join(root,'qa/screenshots',file),fullPage:name==='scheduled-reviews'});screenshots.push(file);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`overflow ${name} ${width}`)}await page.setViewportSize({width:390,height:900})}
+ async function shot(name){for(const width of [390,1280]){await page.setViewportSize({width,height:900});const file=`live-${name}-${width}.png`;if(name==='table-task')await page.locator('.exercise-table').first().evaluate(el=>{el.closest('.task').scrollIntoView({block:'start',behavior:'instant'});window.scrollBy({top:-90,behavior:'instant'});el.closest('.table-scroll').scrollLeft=0});await page.locator('img').evaluateAll(async images=>Promise.all(images.map(img=>{img.loading='eager';return img.decode().catch(()=>{})})));await page.evaluate(async()=>{await document.fonts.ready;await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))});if(['theory','table-task','paper-theory'].includes(name)&&width===390){fs.mkdirSync(path.join(root,'qa/previews'),{recursive:true});fs.writeFileSync(path.join(root,'qa/previews','v3-'+name+'.html'),(await page.content()).replace('<head>','<head><base href="http://localhost:8410">'))}await page.screenshot({path:path.join(root,'qa/screenshots',file),fullPage:['scheduled-reviews','theory','paper-theory'].includes(name)});screenshots.push(file);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`overflow ${name} ${width}`)}await page.setViewportSize({width:390,height:900})}
  async function warmup(day){
   await page.goto(base+'/day/'+day.id);await shot(day===fixture.site?'warmup':'paper-warmup');
   for(const task of day.warmups){
@@ -39,7 +39,7 @@ const base=process.env.BASE_URL||'http://localhost:8410';const screenshots=[];co
   }
   await page.locator('[data-lesson-step="mode"]').waitFor();
  }
- async function answer(item,values){const form=page.locator(`[id="${item.id}"] .answer-form`);for(const [n,value]of values.entries())await form.locator('[name="value"]').nth(n).fill(value);await form.evaluate(el=>el.addEventListener('submit',()=>el.dataset.before=String(scrollY),{once:true}));await form.getByRole('button').click();await page.waitForFunction(id=>document.getElementById(id)?.querySelector('.answer-form')?.dataset.done==='true',item.id);const check=await form.evaluate(el=>({before:Number(el.dataset.before),after:scrollY}));assert.ok(Math.abs(check.before-check.after)<=1,JSON.stringify(check));scrollChecks.push(check)}
+ async function answer(item,values){const form=page.locator(`[id="${item.id}"] .answer-form`);for(const [n,value]of values.entries())await page.locator(`[id="${item.id}"] [name="value"]`).nth(n).fill(value);await form.evaluate(el=>el.addEventListener('submit',()=>el.dataset.before=String(scrollY),{once:true}));await form.getByRole('button').click();await page.waitForFunction(id=>document.getElementById(id)?.querySelector('.answer-form')?.dataset.done==='true',item.id);const check=await form.evaluate(el=>({before:Number(el.dataset.before),after:scrollY}));assert.ok(Math.abs(check.before-check.after)<=1,JSON.stringify(check));scrollChecks.push(check)}
  async function submit(reflection){await page.locator('.feeling-options label').filter({hasText:'Нормально'}).click();await page.locator('[name="reflection"]').fill(reflection);await page.locator('[name="minutes"]').fill('45');await Promise.all([page.waitForURL('**/today'),page.getByRole('button',{name:'Сдать день',exact:true}).click()])}
  await login('student');await shot('today');await warmup(fixture.site);await shot('mode');
  await page.locator('button[name="mode"][value="site"]').click();
@@ -56,10 +56,11 @@ const base=process.env.BASE_URL||'http://localhost:8410';const screenshots=[];co
    for(const [n,value]of site.item.expected.entries())assert.equal(await fields.nth(n).inputValue(),value,'draft survives paper/site switch');
    await answer(site.item,site.item.expected);answered=true;
   }
-  await shot('site-block-'+block);await page.getByRole('link',{name:'Дальше',exact:true}).click();
+  if(site.tableItem && await page.locator(`[id="${site.tableItem.id}"]`).count()){await answer(site.tableItem,site.tableItem.expected);await shot('table-task')}
+  const theory=site.sections[block]==='Теория';await shot(theory?'theory':'site-block-'+block);await page.getByRole('link',{name:theory?'Прочитал, к заданиям':'Дальше',exact:true}).click();
  }
  assert.ok(answered);await page.locator('[data-lesson-step="submit"]').waitFor();await shot('site-submit');await submit('E2E: сайт, один блок за раз.');
- await warmup(fixture.paper);await page.locator('button[name="mode"][value="paper"]').click();await shot('paper');
+ await warmup(fixture.paper);await page.locator('button[name="mode"][value="paper"]').click();await shot('paper');await page.getByText('Теория дня',{exact:true}).click();await shot('paper-theory');
  assert.equal(await page.locator('.answer-form').count(),0);
  await page.getByRole('link',{name:'Дальше — сдать день',exact:true}).click();assert.ok(await page.getByRole('button',{name:'Сдать день',exact:true}).isDisabled());await shot('paper-photo-required');
  await page.getByRole('link',{name:'Загрузить фото',exact:true}).click();

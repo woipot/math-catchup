@@ -33,3 +33,34 @@
 .squares-input .answer-fields,.squares-input .answer-actions { display:block; }
 .squares-input .answer-status { display:block; font-size:.75rem; }
 .squares-input .answer-fields input { min-width:0; width:100%; }
+/* Source theory and tables share the PDF's prose and SVG renderer. */
+.theory-topic { font-size:17px; line-height:1.6; margin:0 0 24px; overflow-wrap:anywhere; }
+.theory-topic h3 { font-size:19px; margin:0 0 10px; }
+.theory-topic p { margin:10px 0; }
+.theory-topic em { color:var(--muted,#626b76); }
+.theory-topic svg { max-width:100%; height:auto; }
+.theory-figure { margin:16px 0; display:flex; flex-wrap:wrap; gap:16px; align-items:center; }
+.theory-list { padding-left:24px; }
+.source-table { border-collapse:collapse; width:100%; font-size:14px; margin:16px 0; }
+.source-table td,.source-table th { border:1px solid #c8d1d9; padding:9px; vertical-align:top; }
+.source-table th { background:#edf1f4; text-align:left; }
+.worked-sample { background:#f0f2f4; color:#515c67; padding:12px 16px; border-radius:10px; margin:12px 0 20px; }
+.worked-sample .worked-sample { padding:0; margin:0; }
+.worked-sample p { margin:4px 0; }
+.table-scroll { overflow-x:auto; max-width:100%; margin:12px 0 20px; padding-bottom:8px; }
+.exercise-table { border-collapse:collapse; width:100%; min-width:540px; font-size:15px; }
+.exercise-table td,.exercise-table th { border:1px solid #c8d1d9; padding:10px; vertical-align:middle; }
+.exercise-table th { background:#edf1f4; text-align:left; font-size:13px; }
+.exercise-table td { min-width:100px; }
+.exercise-table td:first-child { min-width:115px; }
+.exercise-table input,.exercise-table select { width:100%; min-width:95px; font-size:16px; }
+.exercise-table .answer-status { display:block; font-size:13px; margin-top:6px; }
+.exercise-table .solution { max-width:220px; }
+.sample-row { background:#f0f2f4; color:#626b76; }
+.sample-row td { font-style:italic; }
+.sample-label,.squares-input .sample-row small { display:block; font-size:11px; color:#626b76; }
+.exercise-table svg { display:block; max-width:none; }
+.table-guidance { color:#626b76; font-size:14px; }
+.task-hint { padding:10px 14px; border-left:3px solid #8394a3; }
+.block-navigation { flex-wrap:wrap; }
+.math-mark { display:inline-block!important; vertical-align:middle; margin:0 2px; }

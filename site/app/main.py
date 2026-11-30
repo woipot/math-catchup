@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from . import config
 from .db import Session, init_db, User, LoginSession, LoginFailure, DayLog, Attempt, Review, ReviewAttempt, Warmup, Photo, Chat, Schedule, PaperMark, now
 from .security import authenticate, csrf, user, student, tutor, owned_student, new_session, token_hash, verify_password, hash_password, signer, DUMMY
-from .content import catalog, lookup, render_text, Item, check, student_task_text
+from .content import catalog, lookup, render_text, render_prose, Item, check, student_task_text, valid_values
 from .services import today, schedule_for, available, get_log, item_state, queue_error, advance_review, progress as build_progress
 from .answers import solution_text
 from .backup import start_worker
@@ -35,6 +35,7 @@ app=FastAPI(title='Математика — журнал и задания',life
 app.mount('/static',StaticFiles(directory=config.ROOT/'app/static'),name='static')
 templates=Jinja2Templates(directory=config.ROOT/'app/templates')
 templates.env.filters['math']=render_text
+templates.env.filters['prose']=render_prose
 templates.env.filters['jsonloads']=json.loads
 
 def db_session():
@@ -199,7 +200,7 @@ async def answer(item_id:str,request:Request,u=Depends(student),db=Depends(db_se
     entry=lookup()[2].get(item_id)
     if not entry: raise HTTPException(404,'Пункт не найден')
     data=await request.json(); values=data.get('values')
-    if not isinstance(values,list) or not 1<=len(values)<=10 or any(not isinstance(v,str) or len(v)>3000 or not v.strip() for v in values): raise HTTPException(422,'Заполни все поля ответа')
+    if not valid_values(entry[2],values): raise HTTPException(422,'Заполни все поля ответа')
     lock(db); day,task,item=entry; lesson_access(db,u.id,day.id)
     log=get_log(db,u.id,day.id)
     if not task.warmup and log.mode!='site': raise HTTPException(409,'Для ввода ответа выбери режим «На сайте»')
@@ -336,15 +337,16 @@ def reviews_page(request:Request,u=Depends(student),db=Depends(db_session,scope=
 @app.post('/api/review/{review_id}',dependencies=[Depends(csrf)])
 async def review_answer(review_id:int,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
     data=await request.json(); values=data.get('values')
-    if not isinstance(values,list) or not 1<=len(values)<=10 or any(not isinstance(v,str) or not v.strip() or len(v)>3000 for v in values): raise HTTPException(422,'Заполни ответ')
     lock(db); r=db.get(Review,review_id)
     if not r or r.user_id!=u.id: raise HTTPException(404,'Повторение не найдено')
     if r.closed or r.waiting or r.due>today().isoformat(): raise HTTPException(409,'Этот пункт уже повторён')
     item=Item(**json.loads(r.snapshot))
-    if item.kind=='manual':
+    if not valid_values(item,values): raise HTTPException(422,'Заполни ответ')
+    result=check(item,values)
+    if result is None:
         db.add(ReviewAttempt(review_id=r.id,value=json.dumps(values,ensure_ascii=False),correct=None)); r.waiting=1
         return {'correct':None,'done':True}
-    result=bool(check(item,values)); tries=r.tries
+    result=bool(result); tries=r.tries
     db.add(ReviewAttempt(review_id=r.id,value=json.dumps(values,ensure_ascii=False),correct=int(result)))
     response={'correct':result,'done':False}
     if result or tries>=1:

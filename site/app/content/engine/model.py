@@ -117,6 +117,17 @@ def read_week(path, number):
                 block = Block("example" if box[1].startswith("Пример") else "rule", box[2], label=box[1])
                 section.blocks.append(block)
                 answering = False
+            elif section and section.title.startswith('Теория'):
+                heading = re.fullmatch(r'\*\*(.+)\*\*', line)
+                if heading:
+                    block = Block('theory', '', label=heading[1])
+                    section.blocks.append(block)
+                elif block and block.kind == 'theory':
+                    block.text += ('\n' if block.text else '') + line
+                else:
+                    block = Block('theory', line)
+                    section.blocks.append(block)
+                answering = False
             elif answering and not line.startswith(('Строка', 'Внизу')):
                 block.answer += '\n' + line
             elif block:
@@ -144,6 +155,45 @@ def read_week(path, number):
         if numbers != list(range(1, len(numbers) + 1)):
             raise ValueError("Nonconsecutive exercise numbers, day " + str(day.number))
     return week
+
+
+def markdown_table(text):
+    """Read a contiguous pipe table, rejecting malformed rows instead of losing cells."""
+    rows = []
+    for line in text.splitlines():
+        if not line.strip().startswith('|'):
+            raise ValueError('Non-table line: ' + line)
+        rows.append([cell.strip().replace(r'\|', '|') for cell in re.split(r'(?<!\\)\|', line.strip().strip('|'))])
+    if len(rows) < 3 or not all(re.fullmatch(r':?-{3,}:?', cell) for cell in rows[1]):
+        raise ValueError('Missing Markdown table separator')
+    if any(len(row) != len(rows[0]) for row in rows):
+        raise ValueError('Inconsistent Markdown table column count')
+    return rows[0], rows[2:]
+
+
+def day_page_range(day, config):
+    if day.holiday or config.get('holiday'):
+        return 1, 1
+    return tuple(config.get('day_pages', {}).get(day.number, (2, 6)))
+
+
+def task_table(text):
+    """Keep every source column, including a label-only (empty) first cell."""
+    lines = [line for line in text.splitlines() if line.strip().startswith('|')]
+    if not lines:
+        return None
+    headers, values = markdown_table('\n'.join(lines))
+    rows = []
+    for cells in values:
+        sample = any('(образец)' in cell.lower() for cell in cells)
+        match = re.match(r'^([а-яё]|\d+)\)\s*', cells[0])
+        label = match[1] if match else ''
+        cells = list(cells)
+        if match:
+            cells[0] = cells[0][match.end():]
+        rows.append({'label': label, 'sample': sample, 'cells': cells,
+                     'blanks': [] if sample else [i for i, c in enumerate(cells) if not c.strip()]})
+    return {'headers': headers, 'rows': rows}
 
 
 def parts(text):
