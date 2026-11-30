@@ -1,7 +1,8 @@
 // Real templates + synthetic data. Visual QA only, not a backend E2E test.
 const fs=require('node:fs');const path=require('node:path');
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
-(async()=>{const root=path.resolve(__dirname,'..');const executable=process.env.CHROMIUM_EXECUTABLE;
+const {executablePath}=require('./browser.cjs');
+(async()=>{const root=path.resolve(__dirname,'..');const executable=executablePath();
 const browser=await chromium.launch({headless:true,...(executable?{executablePath:executable}:{}),args:process.platform==='darwin'?['--no-sandbox','--single-process']:[]});
 const results=[];
 const page=await browser.newPage({viewport:{width:390,height:900},deviceScaleFactor:1});

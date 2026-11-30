@@ -7,14 +7,24 @@ for(const form of document.querySelectorAll('.answer-form')){
  if(form.dataset.done==='true')for(const input of form.querySelectorAll('input,textarea,select'))input.disabled=true;
  form.addEventListener('submit',async(event)=>{
   event.preventDefault();const button=form.querySelector('button');if(button.disabled)return;button.disabled=true;
-  const status=form.querySelector('.answer-status');const solution=form.querySelector('.solution');
+  const status=form.querySelector('.answer-status');const solution=form.querySelector('.solution');let position;
   try{const data=await api(form.dataset.endpoint,{values:[...form.querySelectorAll('[name="value"]')].map(el=>el.value.trim())});
+   position={left:window.scrollX,top:window.scrollY};
    const manual=form.dataset.kind==='manual';status.className='answer-status '+(data.correct===true||data.correct===1?'good':data.correct===false||data.correct===0?'bad':'');
    status.textContent=manual?'Сохранено · проверит репетитор':data.correct?'✓ Верно':data.done?'✗ Вернёмся к этому примеру':'✗ Попробуй ещё раз';
    if(data.solution){solution.textContent='Правильный ответ: '+data.solution;solution.hidden=false}
    if(data.done){form.dataset.done='true';button.textContent='Сохранено';for(const input of form.querySelectorAll('input,textarea,select'))input.disabled=true;if(data.due)status.textContent+=' · повтор '+data.due}
    else button.textContent='Попробовать ещё';
-  }catch(error){status.textContent=error.message;status.className='answer-status bad'}finally{button.disabled=form.dataset.done==='true'}
+  }catch(error){position={left:window.scrollX,top:window.scrollY};status.textContent=error.message;status.className='answer-status bad'}finally{
+   button.disabled=form.dataset.done==='true';status.tabIndex=-1;
+   if(form.contains(document.activeElement)||document.activeElement===document.body){
+    const next=form.dataset.done==='true'?status:form.querySelector('[name="value"]:not(:disabled)');
+    (next||status).focus({preventScroll:true});
+   }
+   // Feedback can resize the card and move the browser's scroll anchor.
+   // Flush that layout before restoring the position captured at response time.
+   form.getBoundingClientRect();window.scrollTo({...position,behavior:'instant'});
+  }
  });
 }
 async function compress(file){

@@ -19,6 +19,7 @@ from .db import Session, init_db, User, LoginSession, LoginFailure, DayLog, Atte
 from .security import authenticate, csrf, user, student, tutor, owned_student, new_session, token_hash, verify_password, hash_password, signer, DUMMY
 from .content import catalog, lookup, render_text, Item, check, student_task_text
 from .services import today, schedule_for, available, get_log, item_state, queue_error, advance_review, progress as build_progress
+from .answers import solution_text
 from .backup import start_worker
 from .ai import explain
 
@@ -285,7 +286,7 @@ async def review_answer(review_id:int,request:Request,u=Depends(student),db=Depe
     response={'correct':result,'done':False}
     if result or tries>=1:
         advance_review(r,result and tries==0); response.update(done=True,due=None if r.closed else r.due)
-        if not result: response['solution']=item.key or '; '.join(item.expected)
+        if not result: response['solution']=solution_text(item)
     else: r.tries=1
     return response
 

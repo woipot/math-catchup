@@ -1,5 +1,6 @@
 import io
 import json
+import pytest
 from datetime import date,timedelta
 from pathlib import Path
 from PIL import Image
@@ -92,6 +93,24 @@ def test_review_ownership_and_no_key_leak(client):
     assert post(client,token,f'/api/review/{rid}',['8']).status_code==409
     client.post('/logout',data={'csrf':token});other=login_as(client,'other')
     assert post(client,other,f'/api/review/{rid}',['8']).status_code==404
+
+@pytest.mark.parametrize('item_id,solution',[
+    (ITEM,'8'),
+    ('2026-12-w2-d5-t2-iа','7 (ост. 1)'),
+    ('2026-12-w4-d1-t2-iб','на 105, в 8 раз'),
+])
+def test_item_and_saved_review_solution_format(client,item_id,solution):
+    token=login_as(client)
+    first=post(client,token,'/api/item/'+item_id,['0'])
+    assert first.status_code==200 and 'solution' not in first.json()
+    assert post(client,token,'/api/item/'+item_id,['0']).json()['solution']==solution
+    with Session.begin() as db:
+        review=db.scalar(select(Review).where(Review.item_id==item_id))
+        rid=review.id;review.due=today().isoformat()
+        # Keep the source punctuation in the snapshot, as in existing databases.
+        assert json.loads(review.snapshot)['key'].endswith(';')
+    assert 'solution' not in post(client,token,f'/api/review/{rid}',['0']).json()
+    assert post(client,token,f'/api/review/{rid}',['0']).json()['solution']==solution
 
 def test_trainer_table_timer_and_first_errors(client):
     token=login_as(client);task=lookup()[1][DAY+'-t1'][1]
