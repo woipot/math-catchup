@@ -1,0 +1,9 @@
+{
+  "name": "math-journal-local-qa",
+  "private": true,
+  "scripts": {
+    "qa:e2e": "node qa/e2e.cjs",
+    "qa:previews": "node qa/capture-previews.cjs"
+  },
+  "devDependencies": { "playwright": "1.60.0" }
+}

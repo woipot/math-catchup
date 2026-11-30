@@ -9,6 +9,25 @@ def generate(token):
     if not seed_match:
         raise ValueError("Generator needs a seed: " + token)
     rng = random.Random(int(seed_match[1]))
+    if 'столбик' in token or 'столбика' in token or 'столбиков' in token:
+        count=int(re.search(r'ГЕН:\s*(\d+)',token)[1])
+        if '102..989' in token:
+            pool=[(a,b) for a in range(102,990) for b in range(3,10)]
+        elif '13..98' in token:
+            pool=[(a,b) for a in range(13,99) for b in range(13,99) if b%10]
+        else: raise ValueError('Unsupported column generator: '+token)
+        return [dict(left=a,op='·',right=b,answer=a*b,factors=[a,b],diagram='СТОЛБИК') for a,b in rng.sample(pool,count)]
+    if 'уголка' in token:
+        count=int(re.search(r'ГЕН:\s*(\d+)',token)[1])
+        dmin,dmax=map(int,re.search(r'd ∈ (\d+)\.\.(\d+)',token).groups())
+        qmin,qmax=map(int,re.search(r'q ∈ (\d+)\.\.(\d+)',token).groups())
+        pool=[(q,d) for q in range(qmin,qmax+1) for d in range(dmin,dmax+1)]
+        chosen=[]
+        if '0 внутри' in token:
+            chosen.append(rng.choice([(q,d) for q,d in pool if '0' in str(q)[1:-1]]))
+        chosen+=rng.sample([p for p in pool if p not in chosen],count-len(chosen))
+        rng.shuffle(chosen)
+        return [dict(left=q*d,op=':',right=d,answer=q,factors=[q,d],diagram='УГОЛОК') for q,d in chosen]
     if "ТАБЛИЦА" in token:
         count = int(re.search(r"ТАБЛИЦА\s+(\d+)", token)[1])
         mul_count = round(count * .6)

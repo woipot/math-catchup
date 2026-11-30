@@ -6,6 +6,7 @@ from sqlalchemy import select
 from .db import Schedule, DayLog, Attempt, Review, Warmup
 from .content import Item, catalog
 from .config import TIMEZONE
+from .answers import item_state
 
 def today():
     return datetime.now(TIMEZONE).date()
@@ -29,17 +30,6 @@ def get_log(db,user_id,day_id):
         log=DayLog(user_id=user_id,day_id=day_id); db.add(log); db.flush()
     return log
 
-def item_state(item, attempts):
-    rows=[a for a in attempts if a.item_id==item.id]
-    rows.sort(key=lambda a:a.number)
-    latest=rows[-1] if rows else None
-    terminal=bool(latest and (latest.correct==1 or len(rows)>=2 or item.kind=='manual'))
-    state={'count':len(rows),'correct':latest.correct if latest else None,'done':terminal,'value':json.loads(latest.value) if latest else [],'comment':latest.comment if latest else ''}
-    # Explicit allow-list: keys appear only after two failed attempts.
-    if len(rows)>=2 and latest.correct==0:
-        state['solution']=item.key or '; '.join(item.expected)
-    return state
-
 def queue_error(db,user_id,item,on=None):
     on=on or today()
     review=db.scalar(select(Review).where(Review.user_id==user_id,Review.item_id==item.id))
@@ -47,15 +37,8 @@ def queue_error(db,user_id,item,on=None):
         db.add(Review(user_id=user_id,item_id=item.id,due=(on+timedelta(days=1)).isoformat(),snapshot=json.dumps(asdict(item),ensure_ascii=False)))
 
 def advance_review(review,correct,on=None):
-    on=on or today()
-    if not correct:
-        review.stage=0; review.closed=0; review.due=(on+timedelta(days=1)).isoformat()
-    elif review.stage==0:
-        review.stage=1; review.due=(on+timedelta(days=7)).isoformat()
-    elif review.stage==1:
-        review.stage=2; review.due=(on+timedelta(days=30)).isoformat()
-    else: review.closed=1
-    review.tries=0
+    from .repetition import advance_review as advance
+    advance(review,correct,on or today())
 
 def streak(logs):
     dates={datetime.fromisoformat(x.submitted).astimezone(TIMEZONE).date() for x in logs if x.submitted}

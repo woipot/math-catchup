@@ -24,6 +24,7 @@ class Item:
     key: str = ''
     topic: str = ''
     written: bool = False
+    choices: dict = field(default_factory=dict)
     def public(self):
         return {k:v for k,v in asdict(self).items() if k not in ('expected','key')}
 
@@ -94,17 +95,22 @@ def check(item, values):
             return len(values)==3 and sorted(normalize(v) for v in values)==sorted(normalize(v) for v in item.expected)
         if len(values) != len(item.expected): return False
         if item.kind == 'signs':
-            return all(normalize(a)==normalize(b) for a,b in zip(values,item.expected))
+            def same(a,b):
+                try: return decimal(a).is_finite() and decimal(a)==decimal(b)
+                except InvalidOperation: return normalize(a)==normalize(b)
+            return all(same(a,b) for a,b in zip(values,item.expected))
         return all(decimal(a).is_finite() and decimal(a)==decimal(b) for a,b in zip(values,item.expected))
     except (InvalidOperation,ValueError,SyntaxError,ZeroDivisionError,IndexError,TypeError,OverflowError):
         return False
 
-def render_text(text):
+def render_text(text,filled=False):
+    if filled:
+        text=re.sub(r"\s*\((?:заполненный|в правиле — заполненный)[^)]*\)","",text)
     result=[]
     for piece in re.split(r'(\[[^\]]+\])',text.replace('`','')):
         if piece.startswith('['):
             if piece.startswith('[ГЕН'): continue
-            try: result.append(specials.special(piece))
+            try: result.append(specials.special(piece,filled=filled,notebook=True))
             except (ValueError,AttributeError,TypeError):
                 result.append('<span class="paper-token">'+html.escape(piece.strip('[]'))+' · реши на бумаге</span>')
         else:
@@ -112,6 +118,11 @@ def render_text(text):
             value=re.sub(r'\*\*(.+?)\*\*',r'<strong>\1</strong>',value)
             result.append(value.replace('\n','<br>'))
     return ''.join(result)
+
+def student_task_text(task):
+    if '[ГЕН' not in task.text: return task.text
+    intro=re.sub(r'`?\[ГЕН[^\]]+\]`?','',task.text).strip()
+    return intro+'\n'+'\n'.join(i.label+') '+i.text for i in task.items)
 
 def topic_for(title, section, text):
     if 'СТОЛБИК' in text: return 'Столбик'
@@ -132,7 +143,18 @@ def numeric_key(answer):
 def make_item(task_id,label,q,a,intro,topic):
     item=Item(task_id+'-i'+(label or '1'),label,q,key=a,topic=topic,written=any(v in q for v in ('СТОЛБИК','УГОЛОК')))
     context=intro+' '+q
-    if not a or re.search(r'Почему|Где ошибка|В чём|Объясни|Прав ли|Перепиши|Мои трудные',context,re.I):
+    if re.search(r'Делится ли',q,re.I) and not re.search(r'Объясни',q,re.I):
+        n=int(normalize(re.search(r'(\d[\d \u00a0]*)(?=\s+на)',q)[1]))
+        divisors=list(map(int,re.findall(r'на (\d+)',q)))
+        item.kind='signs'; item.fields=[f'На {d}?' for d in divisors]
+        item.choices={name:['да','нет'] for name in item.fields}
+        item.expected=['да' if n%d==0 else 'нет' for d in divisors]
+        return item
+    if '135 конфет' in q and 'Если можно' in q:
+        item.kind='signs'; item.fields=['В 9 коробок?','По сколько в 9','В 2 коробки?','В 5 коробок?','По сколько в 5']
+        item.choices={name:['да','нет'] for name in item.fields if '?' in name}
+        item.expected=['да','15','нет','да','27']; return item
+    if not a or (re.search(r'Почему|Где ошибка|В чём|Объясни|Прав ли|Перепиши|Мои трудные',context,re.I) and 'Найди ошиб' not in intro):
         item.kind='manual'; item.fields=['Решение и объяснение']; return item
     if 'семейк' in intro.lower():
         item.kind='family'; item.fields=['Перестановка множителей','Первое деление','Второе деление']; item.expected=[v.strip(' .;') for v in a.split(',')]; return item
@@ -181,29 +203,6 @@ def make_item(task_id,label,q,a,intro,topic):
     else: item.expected=[key]
     return item
 
-def normalize_document(text,holiday=False):
-    lines=text.splitlines(); out=[]; answer=False
-    for raw in lines:
-        line=raw.strip()
-        if re.match(r'^Ответ(?: \([^)]*\))?:',line):
-            line=re.sub(r'^Ответ(?: \([^)]*\))?:', 'Ответ:',line)
-            out.append(line); answer=True; continue
-        if answer and line and not re.match(r'^(?:#|\*\*|---|Строка|Внизу)',line):
-            out[-1]+=' '+line; continue
-        if line: answer=False
-        if line.startswith('## День'):
-            out.append(line); out.append('### Инструкция'); continue
-        if line.startswith('Формат дня'):
-            out.append('**Правило.** '+line); continue
-        out.append(line)
-    return '\n'.join(out)
-
-def read_document(text,number):
-    # Use the PDF parser itself; the normalization only handles structural extensions.
-    with tempfile.TemporaryDirectory(prefix='math-adapter-') as tmp:
-        path=Path(tmp)/'source.md'; path.write_text(normalize_document(text),encoding='utf-8')
-        return model.read_week(path,number)
-
 def compile_day(month,week,day,when,source):
     dayid=f'{month}-w{week}-d{day.number}'
     # A combined key at the end of a control work belongs to all labelled tasks.
@@ -214,10 +213,11 @@ def compile_day(month,week,day,when,source):
                 _,ap=model.parts(b.answer)
                 for label,a in ap: all_answers[label]=a
     sections=[]
+    if day.note: sections.append({'title':'Инструкция','blocks':[{'kind':'rule','label':'Инструкция','text':day.note}]})
     for s in day.sections:
         blocks=[]
         for b in s.blocks:
-            if b.kind!='task': blocks.append({'kind':b.kind,'text':b.text}); continue
+            if b.kind!='task': blocks.append({'kind':b.kind,'text':b.text,'label':b.label}); continue
             tid=dayid+'-t'+str(b.number)
             text=re.sub(r'\n(?:Строка|Внизу).*','',b.text)
             intro,qp=model.parts(text)
@@ -232,7 +232,9 @@ def compile_day(month,week,day,when,source):
                         task.unavailable='Генератор PDF ещё не поддерживает это задание. Репетитор добавит его после обновления движка.'
                         continue
                     for i,r in enumerate(rows,1):
-                        task.items.append(Item(tid+'-i'+str(i),str(i),f'{r["left"]} {r["op"]} {r["right"]}',expected=[str(r['answer'])],key=str(r['answer']),topic=topic,written='столбик' in token or 'уголк' in token))
+                        expression=f'{r["left"]} {r["op"]} {r["right"]}'
+                        if r.get('diagram'): expression+=' '+f'[{r["diagram"]} {r["left"]} {"×" if r["op"]=="·" else ":"} {r["right"]}]'
+                        task.items.append(Item(tid+'-i'+str(i),model.item_label(i),expression,expected=[str(r['answer'])],key=str(r['answer']),topic=topic,written='столбик' in token or 'уголк' in token))
             elif task.table:
                 task.items=[Item(tid+f'-i{a}x{b}',f'{a}×{b}',f'{a} · {b}',expected=[str(a*b)],key=str(a*b),topic='Таблица умножения') for a in range(2,10) for b in range(2,10)]
                 task.intro=text.split('`')[0]
@@ -259,22 +261,21 @@ def catalog():
         month=path.parent.name[:7]; match=re.search(r'Неделя_(\d+)',path.name)
         if not match: continue
         number=int(match[1]); text=path.read_text(encoding='utf-8'); sources.append(path)
-        main,_,holiday=text.partition('# Каникулы')
-        week=read_document(main,number)
-        # Dates come from each file, rather than assuming every month starts Monday.
-        dm=re.search(r'\*\*Даты:\*\*\s*(\d+)',main)
+        week=model.read_week(path,number)
+        dm=re.search(r'\*\*Даты:\*\*\s*(\d+)',text)
         start=date.fromisoformat(month+'-'+dm[1].zfill(2))
         for offset,day in enumerate(week.days):
             lesson=compile_day(month,number,day,start+timedelta(days=offset),str(path))
             lessons[lesson.id]=lesson
-        if holiday:
-            htext='# Каникулы\n**Даты:** 28–31\n'+re.sub(r'## Каникулы, день (\d+)',r'## День \1 — Каникулы · 15 минут',holiday[holiday.index('## Каникулы, день'):])
-            htext=re.sub(r'(## День[^\n]+)',r'\1\n### Разминка и повторение ≈ 15 мин',htext)
-            hw=read_document(htext,5)
-            hm=re.search(r'·\s*(\d+)[–-]',holiday)
+        if week.holidays:
+            hm=re.search(r'# Каникулы[^\n]*?·\s*(\d+)[–-]',text)
             hstart=date.fromisoformat(month+'-'+(hm[1] if hm else '28'))
-            for offset,day in enumerate(hw.days):
-                lesson=compile_day(month,5,day,hstart+timedelta(days=offset),str(path)); lessons[lesson.id]=lesson
+            for offset,day in enumerate(week.holidays):
+                day.title='Каникулы · '+day.title
+                for section in day.sections:
+                    section.title='Разминка и повторение ≈ 15 мин'
+                lesson=compile_day(month,5,day,hstart+timedelta(days=offset),str(path))
+                lessons[lesson.id]=lesson
     if not lessons: raise RuntimeError('Нет файлов *_содержание.md в CONTENT_ROOT')
     return lessons
 

@@ -44,7 +44,9 @@ def multiplication_table(filled=False):
     return ''.join(rows)+'</tbody></table>'
 
 
-def column(a,op,b):
+def column(a,op,b,filled=False,notebook=False):
+    if filled or notebook:
+        return notebook_column(a,op,b,filled)
     cols=max(len(str(a)),len(str(b)))+2
     result_rows=3 if op=="×" and len(str(b))>1 else 1
     rows=2+result_rows
@@ -57,7 +59,9 @@ def column(a,op,b):
     return '<div class="notebook"><div class="mental">В уме: <span class="blank"></span></div>'+svg(cols*22+1,rows*22+1,body)+'</div>'
 
 
-def division(a,b):
+def division(a,b,filled=False,notebook=False):
+    if filled or notebook:
+        return notebook_division(a,b,filled)
     if b==0: raise ValueError("Division by zero in an уголок")
     digits=len(str(a//b))
     dividend_cols=len(str(a))
@@ -72,7 +76,107 @@ def division(a,b):
     return '<div class="notebook"><div class="mental">В уме: <span class="blank"></span></div>'+svg(cols*22+1,rows*22+1,body)+'</div>'
 
 
-def special(token,filled=False):
+def notebook_column(a,op,b,filled=False):
+    """A cell for each digit, including carries, partial products and result."""
+    blank = isinstance(a, str) and '_' in a
+    a = 0 if blank else int(a)
+    b = int(b)
+    two = op == '×' and b >= 10
+    result = a+b if op == '+' else a-b if op == '−' else a*b
+    cols = max(len(str(a)), len(str(b)), len(str(result))) + 1
+    mental_rows = 2 if filled and two else 1
+    first = mental_rows
+    rows = mental_rows + (5 if two else 3)
+    body = grid(cols, rows)
+    def number(value,row,shift=0,size=16):
+        return ''.join(label((cols-1-shift-j)*22+11,row*22+16,ch,size) for j,ch in enumerate(str(value)[::-1]))
+    if not blank: body += number(a,first)
+    body += number(b,first+1) + label(11,(first+1)*22+16,'·' if op=='×' else op,17)
+    body += line(2,(first+2)*22,cols*22-1,(first+2)*22,'#222',1.5)
+    if two:
+        body += line(2,(first+4)*22,cols*22-1,(first+4)*22,'#222',1.5)
+    if filled:
+        if two:
+            body += number(a*(b%10),first+2) + number(a*(b//10),first+3,1)
+            body += label(11,(first+3)*22+16,'+',16) + number(result,first+4)
+        else:
+            body += number(result,first+2)
+        ad = [int(c) for c in str(a)[::-1]]
+        bd = [int(c) for c in str(b)[::-1]]
+        if op == '+':
+            carry=0
+            for j in range(max(len(ad),len(bd))):
+                carry=((ad[j] if j<len(ad) else 0)+(bd[j] if j<len(bd) else 0)+carry)//10
+                if carry: body += label((cols-2-j)*22+11,14,carry,10)
+        elif op == '−':
+            changed=list(ad)
+            for j in range(len(ad)):
+                lower=bd[j] if j<len(bd) else 0
+                if changed[j]<lower:
+                    k=j+1
+                    while changed[k]==0:
+                        changed[k]=9
+                        k+=1
+                    changed[k]-=1
+                    changed[j]+=10
+            for j,(old,new) in enumerate(zip(ad,changed)):
+                if old!=new:
+                    x=(cols-1-j)*22
+                    body += label(x+11,14,new,10)+line(x+5,first*22+18,x+17,first*22+4,'#777',.8)
+        else:
+            for mr,multiplier in enumerate((b%10,b//10) if two else (b,)):
+                carry=0
+                if two: body += label(11,mr*22+14,'·'+str(multiplier),9)
+                for j,digit in enumerate(ad[:-1]):
+                    carry=(digit*multiplier+carry)//10
+                    if carry: body += label((cols-2-j)*22+11,mr*22+14,carry,10)
+    return '<div class="notebook cell-notebook">'+svg(cols*22+1,rows*22+1,body)+'</div>'
+
+
+def notebook_division(a,b,filled=False):
+    if b<=0: raise ValueError('Division by zero in an уголок')
+    quotient,remainder=divmod(a,b)
+    left=len(str(a))+1  # one cell for the subtraction sign
+    right=max(len(str(b)),len(str(quotient)))
+    rows=2*len(str(quotient))+2
+    body=grid(left+right,rows)
+    def digits(value,row,end):
+        return ''.join(label((end-j)*22+11,row*22+16,ch,16) for j,ch in enumerate(str(value)[::-1]))
+    body+=digits(a,0,left-1)+digits(b,0,left+len(str(b))-1)
+    body+=line(left*22,0,left*22,44,'#222',1.6)+line(left*22,22,(left+right)*22,22,'#222',1.6)
+    if filled:
+        body+=digits(quotient,1,left+len(str(quotient))-1)
+        source=str(a)
+        end=1
+        while end<len(source) and int(source[:end])<b: end+=1
+        partial=int(source[:end])
+        row=1
+        quotient_digits=[]
+        while True:
+            digit,rest=divmod(partial,b)
+            quotient_digits.append(str(digit))
+            product=digit*b
+            body+=digits(product,row,end)
+            start=end-len(str(partial))+1
+            body+=label((start-1)*22+11,row*22+16,'−',15)
+            body+=line(start*22,row*22+22,(end+1)*22,row*22+22,'#222',1.2)
+            if end==len(source):
+                body+=digits(rest,row+1,end)
+                assert rest==remainder
+                break
+            partial=rest*10+int(source[end])
+            end+=1
+            body+=digits(partial,row+1,end)
+            row+=2
+        assert ''.join(quotient_digits)==str(quotient)
+    return '<div class="notebook cell-notebook">'+svg((left+right)*22+1,rows*22+1,body)+'</div>'
+
+
+def work_table(headers,rows,cls=''):
+    return '<table class="work-table '+cls+'"><thead><tr>'+''.join('<th>'+html.escape(str(h))+'</th>' for h in headers)+'</tr></thead><tbody>'+''.join('<tr>'+''.join('<td>'+html.escape(str(v))+'</td>' for v in row)+'</tr>' for row in rows)+'</tbody></table>'
+
+
+def special(token,filled=False,notebook=False):
     value=token.strip('[]').strip()
     if value.startswith("ТОЧКИ"):
         r,c=map(int,re.search(r"(\d+)\s*[×xх]\s*(\d+)",value).groups())
@@ -86,9 +190,9 @@ def special(token,filled=False):
         n=int(re.search(r"\d+",value)[0])
         return '<div class="writing-lines">'+''.join('<div></div>' for _ in range(n))+'</div>'
     if value.startswith("СТОЛБИК"):
-        a,op,b=re.search(r"(\d+)\s*([+−×-])\s*(\d+)",value).groups()
-        return column(int(a),op.replace('-','−'),int(b))
+        a,op,b=re.search(r"(\d+|_+)\s*([+−×-])\s*(\d+)",value).groups()
+        return column(a if '_' in a else int(a),op.replace('-','−'),int(b),filled,notebook)
     if value.startswith("УГОЛОК"):
         a,b=map(int,re.search(r"(\d+)\s*:\s*(\d+)",value).groups())
-        return division(a,b)
+        return division(a,b,filled,notebook)
     raise ValueError("Unknown special element: " + token)

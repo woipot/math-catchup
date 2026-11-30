@@ -1,11 +1,12 @@
 import os
 from pathlib import Path
 from ..config import OPENAI_MODEL
+from ..content import student_task_text
 
 def task_context(day,task):
     boxes=[b['text'] for s in day.sections for b in s['blocks'] if b['kind'] in ('rule','example')]
     # Do not serialize Task/Item: those objects contain the private answer key.
-    return 'Тема дня: '+day.title+'\nПравило и пример:\n'+'\n'.join(boxes)+'\nЗадание ученика:\n'+task.text
+    return 'Тема дня: '+day.title+'\nПравило и пример:\n'+'\n'.join(boxes)+'\nЗадание ученика:\n'+student_task_text(task)
 
 def explain(day,task,history):
     if not os.getenv('OPENAI_API_KEY'): return 'ИИ-помощник пока не подключён'

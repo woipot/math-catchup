@@ -10,6 +10,8 @@ class Block:
     text: str
     number: int = 0
     answer: str = ""
+    label: str = ""
+    answer_caption: str = ""
 
 
 @dataclass
@@ -24,6 +26,8 @@ class Day:
     title: str
     sections: list = field(default_factory=list)
     tutor: str = ""
+    note: str = ""
+    holiday: bool = False
 
 
 @dataclass
@@ -34,6 +38,7 @@ class Week:
     goals: list
     days: list
     source: Path
+    holidays: list = field(default_factory=list)
 
 
 def read_week(path, number):
@@ -44,45 +49,82 @@ def read_week(path, number):
     goals = re.findall(r"^- (.+)$", text.split("---", 1)[0], re.M)
     week = Week(number, title, dates, goals, [], path)
     day = section = block = None
+    holiday = answering = False
     for raw in text.splitlines():
         line = raw.strip()
         if not line or line == "---":
             continue
+        if line.startswith('# Каникулы'):
+            holiday = True
+            day = section = block = None
+            continue
         match = re.match(r"## День (\d+) [—–-] (.+)", line)
+        hmatch = re.match(r"## Каникулы, день (\d+)", line)
+        if hmatch:
+            day = Day(int(hmatch[1]), '15 минут', holiday=True)
+            week.holidays.append(day)
+            section = Section('')
+            day.sections.append(section)
+            block = None
+            answering = False
+            continue
         if match:
             day = Day(int(match[1]), match[2])
             week.days.append(day)
             section = block = None
+            answering = False
         elif day is None:
             continue
         elif line.startswith("### "):
             section = Section(line[4:])
             day.sections.append(section)
             block = None
+            answering = False
         elif line.startswith("**Репетитору"):
             day.tutor = re.sub(r"^\*\*Репетитору.*?:\*\*\s*", "", line)
             block = None
-        elif line.startswith("Ответ:"):
+            answering = False
+        elif re.match(r"Ответ(?: \([^)]*\))?:", line):
             if not block or block.kind != "task":
                 raise ValueError("Answer without exercise: " + line)
-            block.answer = line[6:].strip()
+            block.answer = line.split(':', 1)[1].strip()
+            caption=re.match(r'Ответ \(([^)]*)\):',line)
+            if caption: block.answer_caption=caption[1]
+            answering = True
         else:
             match = re.match(r"\*\*(\d+)\.\*\*\s*(.*)", line)
-            box = re.match(r"\*\*(Правило|Пример)\.\*\*\s*(.*)", line)
+            box = re.match(r"\*\*(Правило|Пример(?: с нулём)?)\.\*\*\s*(.*)", line)
             if match:
                 block = Block("task", match[2], int(match[1]))
                 section.blocks.append(block)
+                answering = False
             elif box:
-                block = Block("rule" if box[1] == "Правило" else "example", box[2])
+                block = Block("rule" if box[1] == "Правило" else "example", box[2], label=box[1])
                 section.blocks.append(block)
+                answering = False
+            elif answering and not line.startswith(('Строка', 'Внизу')):
+                block.answer += '\n' + line
             elif block:
                 # Lines following Ответ may contain a student-facing score field.
                 block.text += "\n" + line
             elif day.tutor:
                 day.tutor += "\n" + line
+            elif section is None:
+                day.note += line
             else:
                 raise ValueError("Unparsed line: " + line)
-    for day in week.days:
+    for day in week.days + week.holidays:
+        # A single answer key may cover several adjacent numbered tasks.
+        tasks = [b for s in day.sections for b in s.blocks if b.kind == 'task']
+        for task in tasks:
+            _, answer_parts = parts(task.answer)
+            _, question_parts = parts(task.text)
+            if answer_parts and all(k.isdigit() for k, _ in answer_parts) and len(answer_parts) > len(question_parts):
+                lookup = dict(answer_parts)
+                for earlier in tasks:
+                    _, items = parts(earlier.text)
+                    if items and all(k in lookup for k, _ in items):
+                        earlier.answer = '; '.join(k + ') ' + lookup[k].rstrip('; ') for k, _ in items)
         numbers = [b.number for s in day.sections for b in s.blocks if b.kind == "task"]
         if numbers != list(range(1, len(numbers) + 1)):
             raise ValueError("Nonconsecutive exercise numbers, day " + str(day.number))
@@ -93,10 +135,26 @@ def parts(text):
     """Split Cyrillic or numeric item labels, preserving the source wording."""
     pattern = re.compile(r"(?<!\S)([а-яё]|\d+)\)\s*")
     special_spans = [m.span() for m in re.finditer(r"\[[^\]]*\]", text)]
-    matches = [m for m in pattern.finditer(text) if not any(a<=m.start()<b for a,b in special_spans)]
+    depth=0
+    depths=[]
+    for ch in text:
+        depths.append(depth)
+        if ch=='(': depth+=1
+        elif ch==')': depth=max(0,depth-1)
+    matches = [m for m in pattern.finditer(text) if depths[m.start()]==0 and not any(a<=m.start()<b for a,b in special_spans)]
     if not matches:
         return text.strip(), []
     return text[:matches[0].start()].strip(), [
         (m[1], text[m.end():matches[i + 1].start() if i + 1 < len(matches) else len(text)].strip())
         for i, m in enumerate(matches)
     ]
+
+
+def item_label(index):
+    """One-based Cyrillic exercise labels; й/ё/ъ/ь/ы are skipped."""
+    alphabet='абвгдежзиклмнопрстуфхцчшщэюя'
+    result=''
+    while index:
+        index,remainder=divmod(index-1,len(alphabet))
+        result=alphabet[remainder]+result
+    return result

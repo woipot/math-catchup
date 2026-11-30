@@ -75,6 +75,7 @@ class Review(Base):
     stage = Column(Integer, default=0, nullable=False)
     closed = Column(Integer, default=0, nullable=False)
     tries = Column(Integer, default=0, nullable=False)
+    waiting = Column(Integer, default=0, nullable=False)
     # Frozen item, including key: never returned to student clients.
     snapshot = Column(Text, nullable=False)
     __table_args__ = (UniqueConstraint('user_id', 'item_id'),)
@@ -84,7 +85,8 @@ class ReviewAttempt(Base):
     id = Column(Integer, primary_key=True)
     review_id = Column(Integer, ForeignKey('reviews.id'), nullable=False)
     value = Column(Text, nullable=False)
-    correct = Column(Integer, nullable=False)
+    correct = Column(Integer)
+    comment = Column(Text, default='')
     created = Column(String, default=now)
 
 class Warmup(Base):
