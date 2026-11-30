@@ -1,0 +1,100 @@
+name: math-journal
+x-app: &app
+  image: math-journal-site:local
+  build: ./site
+  init: true
+  restart: unless-stopped
+  user: '10001:10001'
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  tmpfs: ['/tmp:size=128m,mode=1777']
+services:
+  site:
+    <<: *app
+    ports: ['${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8410}:8000']
+    environment:
+      DATA_DIR: /data
+      CONTENT_ROOT: /content
+      TZ: ${TZ:-Europe/Moscow}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${AI_MODEL:-gpt-6.1-terra}
+      AI_MODEL: ${AI_MODEL:-gpt-6.1-terra}
+      AI_PROVIDER: ${AI_PROVIDER:-codex}
+      AI_URL: http://ai:8001
+      AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-40}
+      TELEGRAM_TUTOR_CHAT_ID: ${TELEGRAM_TUTOR_CHAT_ID:-}
+      TELEGRAM_STUDENT_CHAT_ID: ${TELEGRAM_STUDENT_CHAT_ID:-}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8410}
+    volumes:
+      - ${DATA_PATH:-./.data}:/data
+      - ./2026-12_Декабрь:/content/2026-12_Декабрь:ro
+      - ./Диагностика:/content/Диагностика:ro
+      - ./_src/december:/content/_src/december:ro
+    networks: [default, ai-client]
+  bot:
+    <<: *app
+    command: ['python', '-m', 'app.bot']
+    healthcheck: {disable: true}
+    environment:
+      DATA_DIR: /data
+      CONTENT_ROOT: /content
+      TZ: ${TZ:-Europe/Moscow}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_TUTOR_CHAT_ID: ${TELEGRAM_TUTOR_CHAT_ID:-}
+      TELEGRAM_STUDENT_CHAT_ID: ${TELEGRAM_STUDENT_CHAT_ID:-}
+      NOTIFY_REMINDER_TIME: ${NOTIFY_REMINDER_TIME:-20:00}
+      NOTIFY_WEEKLY: ${NOTIFY_WEEKLY:-sun 19:00}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8410}
+    volumes:
+      - ${DATA_PATH:-./.data}:/data
+      - ./2026-12_Декабрь:/content/2026-12_Декабрь:ro
+  pdf:
+    profiles: [tools]
+    build:
+      context: .
+      dockerfile: docker/pdf/Dockerfile
+    init: true
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    shm_size: 256m
+    volumes:
+      - ./_src:/project/_src
+      - ./scripts:/project/scripts:ro
+      - ./docker/pdf:/project/docker/pdf:ro
+      - ./2026-12_Декабрь:/project/2026-12_Декабрь
+      - ./Диагностика:/project/Диагностика
+      - ./План_на_год.md:/project/План_на_год.md:ro
+      - ./План_на_год.pdf:/project/План_на_год.pdf
+  ai:
+    depends_on: [ai-egress]
+    build: ./docker/ai
+    init: true
+    restart: unless-stopped
+    user: '10001:10001'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ['/tmp:size=128m,mode=1777']
+    environment:
+      CODEX_HOME: /login
+      AI_MODEL: ${AI_MODEL:-gpt-6.1-terra}
+      HTTPS_PROXY: http://ai-egress:8080
+      HTTP_PROXY: http://ai-egress:8080
+      NO_PROXY: localhost,127.0.0.1
+      HOME: /tmp
+    volumes: ['${CODEX_HOME_PATH:-./.codex-empty}:/login:ro']
+    networks: [ai-client, ai-out]
+  ai-egress:
+    build: ./docker/ai
+    command: ['python', '/service/egress.py']
+    user: '10001:10001'
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    networks: [ai-out, default]
+networks:
+  ai-client: {internal: true}
+  ai-out: {internal: true}

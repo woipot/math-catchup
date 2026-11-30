@@ -7,6 +7,7 @@ os.environ['DATA_DIR']=tempfile.mkdtemp(prefix='math-site-pytest-')
 os.environ['CONTENT_ROOT']=str(Path(__file__).resolve().parents[2]) if not Path('/content').exists() else '/content'
 os.environ['COOKIE_SECURE']='false'
 os.environ.pop('OPENAI_API_KEY',None)
+os.environ['AI_PROVIDER']='openai'
 import pytest
 from fastapi.testclient import TestClient
 from app.main import app

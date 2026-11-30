@@ -122,6 +122,7 @@ class Chat(Base):
     role = Column(String, nullable=False)
     text = Column(Text, nullable=False)
     date = Column(String, nullable=False)
+    hint_level = Column(Integer)
     created = Column(String, default=now)
 
 class LoginFailure(Base):
@@ -141,11 +142,32 @@ class PaperMark(Base):
     updated = Column(String, default=now, nullable=False)
     __table_args__ = (UniqueConstraint('user_id', 'task_id'),)
 
+class Outbox(Base):
+    __tablename__ = 'outbox'
+    id = Column(Integer, primary_key=True)
+    event_key = Column(String, nullable=False)
+    chat_id = Column(String, nullable=False)
+    body = Column(Text, nullable=False)
+    created = Column(String, default=now, nullable=False)
+    available_at = Column(String, default=now, nullable=False)
+    attempts = Column(Integer, default=0, nullable=False)
+    sent = Column(String)
+    telegram_message_id = Column(Integer)
+    last_error = Column(String)
+    __table_args__ = (UniqueConstraint('event_key', 'chat_id'),)
+
+class BotState(Base):
+    __tablename__ = 'bot_state'
+    key = Column(String, primary_key=True)
+    value = Column(String, nullable=False)
+
 def init_db():
     Base.metadata.create_all(engine)
     # create_all does not upgrade existing SQLite tables. Add nullable columns
     # in one write transaction; repeated startup preserves every existing row.
     with engine.begin() as conn:
+        if 'hint_level' not in {c['name'] for c in inspect(conn).get_columns('chats')}:
+            conn.exec_driver_sql('ALTER TABLE chats ADD COLUMN hint_level INTEGER')
         schedule_columns={c['name'] for c in inspect(conn).get_columns('schedule')}
         if 'source_date' not in schedule_columns:
             conn.exec_driver_sql('ALTER TABLE schedule ADD COLUMN source_date VARCHAR')

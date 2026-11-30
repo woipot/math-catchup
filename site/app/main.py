@@ -21,8 +21,9 @@ from .content import catalog, lookup, render_text, Item, check, student_task_tex
 from .services import today, schedule_for, available, get_log, item_state, queue_error, advance_review, progress as build_progress
 from .answers import solution_text
 from .backup import start_worker
-from .ai import explain
+from .ai import explain, connected
 from .lesson import lesson_sections, public_task, day_pdf
+from .notifications import warmup_notice, submission_notice
 
 @asynccontextmanager
 async def lifespan(app):
@@ -182,6 +183,7 @@ async def choose_mode(day_id:str,request:Request,u=Depends(student),db=Depends(d
     if log.submitted: raise HTTPException(409,'День уже сдан')
     if not warmup_state(db,u.id,day,log)[2]: raise HTTPException(409,'Сначала разминка или кнопка «Не могу сейчас»')
     log.mode=mode; log.lesson_started=log.lesson_started or now()
+    warmup_notice(db,u.id,day,mode)
     return RedirectResponse(f'/day/{day_id}?step=lesson',status_code=303)
 
 @app.get('/day/{day_id}/pdf')
@@ -243,6 +245,8 @@ def finish_trainer(task_id:str,u=Depends(student),db=Depends(db_session,scope="f
     if not run.finished:
         run.finished=now(); run.seconds=max(1,int((datetime.fromisoformat(run.finished)-datetime.fromisoformat(run.started)).total_seconds()))
         run.errors=sum(a.number==1 and a.correct==0 and a.task_id==task_id for a in attempts)
+    db.flush()
+    warmup_notice(db,u.id,day,get_log(db,u.id,day.id).mode)
     return {'seconds':run.seconds,'errors':run.errors}
 
 @app.post('/api/photo/{task_id}',dependencies=[Depends(csrf)])
@@ -312,6 +316,7 @@ async def submit(day_id:str,request:Request,u=Depends(student),db=Depends(db_ses
     except ValueError: raise HTTPException(422,'Время нужно указать в минутах')
     if not 1<=minutes<=1440: raise HTTPException(422,'Время: от 1 до 1440 минут')
     log.auto_minutes=auto; log.minutes=minutes; log.feeling=feeling; log.reflection=reflection; log.submitted=now()
+    submission_notice(db,u.id,day,log)
     return RedirectResponse('/today',status_code=303)
 
 @app.get('/reviews')
@@ -353,7 +358,7 @@ def help_page(task_id:str,request:Request,u=Depends(student),db=Depends(db_sessi
     day,task=entry; lesson_access(db,u.id,day.id)
     if task.control: raise HTTPException(403,'Подсказки ИИ сегодня не работают: контрольная')
     messages=list(db.scalars(select(Chat).where(Chat.user_id==u.id,Chat.task_id==task_id).order_by(Chat.id)))
-    return page(request,'help.html',day={'id':day.id,'title':day.title},task={'id':task.id,'number':task.number,'text':student_task_text(task)},messages=messages,connected=bool(__import__('os').getenv('OPENAI_API_KEY')),limit=config.AI_DAILY_LIMIT)
+    return page(request,'help.html',day={'id':day.id,'title':day.title},task={'id':task.id,'number':task.number,'text':student_task_text(task)},messages=messages,connected=connected(),limit=config.AI_DAILY_LIMIT)
 
 @app.post('/api/help/{task_id}',dependencies=[Depends(csrf)])
 def help_message(task_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function"),payload:dict=None):
@@ -368,10 +373,12 @@ def help_message(task_id:str,request:Request,u=Depends(student),db=Depends(db_se
     if count>=config.AI_DAILY_LIMIT: raise HTTPException(429,'Сегодня лимит подсказок исчерпан. Продолжим завтра.')
     db.add(Chat(user_id=u.id,task_id=task_id,role='user',text=value,date=today().isoformat())); db.commit()
     messages=list(db.scalars(select(Chat).where(Chat.user_id==u.id,Chat.task_id==task_id).order_by(Chat.id)))
-    try: result=explain(day,task,[{'role':m.role,'content':m.text} for m in messages])
+    try: result=explain(day,task,[{'role':m.role,'content':m.text} for m in messages if m.role=='user' or m.hint_level is not None])
     except Exception as exc:
-        logging.warning('OpenAI request failed (%s)',type(exc).__name__); result='ИИ-помощник сейчас недоступен. Напиши репетитору или попробуй позже.'
-    db.add(Chat(user_id=u.id,task_id=task_id,role='assistant',text=result,date=today().isoformat()))
+        logging.warning('AI request failed (%s)',type(exc).__name__); result='ИИ-помощник сейчас недоступен. Напиши репетитору или попробуй позже.'
+    success=connected() and not any(s in result for s in ('не подключён','недоступен','занят','позже или напиши'))
+    level=min(4,1+sum(m.role=='assistant' and m.hint_level is not None for m in messages)) if success else None
+    db.add(Chat(user_id=u.id,task_id=task_id,role='assistant',text=result,date=today().isoformat(),hint_level=level))
     return {'message':result}
 
 @app.get('/pdf/{month}/{filename}')

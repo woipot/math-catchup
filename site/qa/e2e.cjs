@@ -4,10 +4,10 @@ const fs=require('node:fs');const path=require('node:path');const {execFileSync}
 const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const {executablePath}=require('./browser.cjs');
 const root=path.resolve(__dirname,'..');const fixturePath=path.join(root,'qa/e2e-fixture.json');
 if(process.env.QA_LOCAL==='1'){
- execFileSync(process.env.QA_PYTHON||path.join(root,'.venv/bin/python'),['-m','app.cli','reset-demo','--fixture-file',fixturePath],{cwd:root,stdio:'inherit'});
+ execFileSync(process.env.QA_PYTHON||path.join(root,'.venv/bin/python'),['-m','app.cli','reset-demo','--fixture-file',fixturePath],{cwd:path.resolve(root,'..'),stdio:'inherit'});
 }else{
- execFileSync('docker',['compose','exec','-T','app','python','-m','app.cli','reset-demo','--credentials-file','/data/.local-test-credentials','--fixture-file','/data/.qa-e2e-fixture.json'],{cwd:root,stdio:'inherit'});
- execFileSync('docker',['compose','cp','app:/data/.qa-e2e-fixture.json',fixturePath],{cwd:root,stdio:'inherit'});
+ execFileSync('docker',['compose','exec','-T','site','python','-m','app.cli','reset-demo','--credentials-file','/data/.local-test-credentials','--fixture-file','/data/.qa-e2e-fixture.json'],{cwd:path.resolve(root,'..'),stdio:'inherit'});
+ execFileSync('docker',['compose','cp','site:/data/.qa-e2e-fixture.json',fixturePath],{cwd:path.resolve(root,'..'),stdio:'inherit'});
 }
 const fixture=JSON.parse(fs.readFileSync(fixturePath,'utf8'));
 const credentials=fs.readFileSync(path.join(root,'.local-test-credentials'),'utf8');
@@ -66,7 +66,7 @@ const base=process.env.BASE_URL||'http://localhost:8410';const screenshots=[];co
  const photos=page.locator('#paper-photos .photo-form');await photos.locator('input[type="file"]').setInputFiles(path.join(root,'qa/fixture-solution.jpg'));await Promise.all([page.waitForNavigation(),photos.getByRole('button',{name:'Загрузить фото',exact:true}).click()]);
  assert.equal(await page.locator('#paper-photos .photo-gallery img').count(),1);await shot('paper-photos');await page.getByRole('link',{name:'Дальше — сдать день',exact:true}).click();await submit('E2E: бумага, прошу проверить.');await logout();
  await login('tutor');await shot('pending-paper');const paper=fixture.paper;await page.locator(`#pending-paper a[href$="/day/${paper.id}"]`).click();
- const gallery=page.locator('#day-photos');assert.equal(await gallery.locator('img').count(),1);await gallery.locator('a').click();await page.getByRole('button',{name:'Повернуть ↻',exact:true}).click();assert.match(await page.locator('#photo-large').getAttribute('style'),/90deg/);await shot('photo-viewer');await page.getByRole('button',{name:'Закрыть',exact:true}).click();
+ const gallery=page.locator('#day-photos');await gallery.waitFor();assert.equal(await gallery.locator('img').count(),1);await gallery.locator('a').click();await page.getByRole('button',{name:'Повернуть ↻',exact:true}).click();assert.match(await page.locator('#photo-large').getAttribute('style'),/90deg/);await shot('photo-viewer');await page.getByRole('button',{name:'Закрыть',exact:true}).click();
  for(const [n,task]of paper.paperTasks.entries()){
   const form=page.locator(`[id="${task.id}"] .paper-mark-form`);await form.locator('[name="comment"]').fill(n===0?'E2E: проверь обратным действием.':'E2E: проверено.');await Promise.all([page.waitForNavigation(),form.locator(`button[value="${n===0?'wrong':'correct'}"]`).click()]);
  }

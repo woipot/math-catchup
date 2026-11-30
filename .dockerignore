@@ -1,0 +1,15 @@
+.git
+.migration
+_private
+.data
+.qa
+.codex-empty
+.env
+**/.env
+**/.venv
+**/node_modules
+**/.local-test-credentials
+**/__pycache__
+**/qa
+**/*.pdf
+**/*.log

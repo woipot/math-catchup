@@ -70,7 +70,7 @@ def main():
         with Session.begin() as db:
             if db.scalar(select(User).where(User.login.in_(['qa_tutor','qa_student']))): parser.error('Тестовые логины уже существуют')
             tp=secrets.token_urlsafe(18); sp=secrets.token_urlsafe(18)
-            t=User(login='qa_tutor',name='Антон',role='tutor',password=hash_password(tp));db.add(t);db.flush()
+            t=User(login='qa_tutor',name='Репетитор',role='tutor',password=hash_password(tp));db.add(t);db.flush()
             s=User(login='qa_student',name='Саша',role='student',password=hash_password(sp),tutor_id=t.id);db.add(s);db.flush()
             schedule=schedule_for(db,s.id)
             for day in demo_days(): schedule[day.id].access='open'

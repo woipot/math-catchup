@@ -43,7 +43,7 @@ for(const form of document.querySelectorAll('.photo-form'))form.addEventListener
 if(sessionStorage.getItem('photo-saved')){sessionStorage.removeItem('photo-saved');toast('Фото решения сохранены')}
 const chat=document.getElementById('chat-form');
 if(chat)chat.addEventListener('submit',async(event)=>{
- event.preventDefault();const input=document.getElementById('chat-input');const button=chat.querySelector('button');const status=document.getElementById('chat-status');const message=input.value.trim();if(!message)return;button.disabled=true;status.textContent='Готовим подсказку…';
+ event.preventDefault();const input=document.getElementById('chat-input');const button=chat.querySelector('button');const status=document.getElementById('chat-status');const message=input.value.trim();if(!message)return;button.disabled=true;status.textContent='Думаю… это может занять до минуты';
  const append=(role,text)=>{const messages=document.getElementById('chat-messages');const bubble=document.createElement('div');bubble.className='chat-message '+role;const who=document.createElement('strong');who.textContent=role==='user'?'Ты':'Помощник';const p=document.createElement('p');p.textContent=text;bubble.append(who,p);messages.append(bubble);messages.scrollTop=messages.scrollHeight};
  try{const result=await api(chat.dataset.endpoint,{message});append('user',message);append('assistant',result.message);input.value='';status.textContent=''}catch(error){status.textContent=error.message}finally{button.disabled=false}
 });

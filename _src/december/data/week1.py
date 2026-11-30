@@ -1,0 +1,2 @@
+"""Version 2 layout; wording is read from the protected Markdown."""
+WEEK = {'number': 1, 'source': '2026-12_Декабрь/Неделя_1_содержание.md', 'version': 2, 'notebook': True, 'task_layout': {(1, 2): {'columns': 3}, (1, 4): {'columns': 2, 'lines': 3}, (1, 8): {'columns': 4}, (1, 9): {'columns': 4}, (3, 3): {'columns': 2}, (3, 4): {'columns': 2, 'lines': 1}, (4, 3): {'columns': 2, 'lines': 1}, (5, 3): {'columns': 1, 'lines': 2}}}

@@ -1,0 +1,5 @@
+# Local Mac defaults; server: docker compose -f docker-compose.yml up -d --build
+services:
+  site:
+    environment:
+      COOKIE_SECURE: 'false'

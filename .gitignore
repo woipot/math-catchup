@@ -38,3 +38,10 @@ site/qa/screenshots/*
 !site/qa/screenshots/live-paper-photos-390.png
 !site/qa/screenshots/live-scheduled-reviews-390.png
 site/backups-export/
+_src/old_day3_*
+_src/План_на_год.html
+Приёмка_*.md
+_src/december/qa/**/*.pdf
+_src/december/qa/*.html
+_src/december/qa/regression/
+*.pending.pdf
