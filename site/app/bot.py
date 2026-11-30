@@ -27,22 +27,34 @@ class Telegram:
 
 def deliver(telegram, current=None):
     current=current or datetime.now(timezone.utc)
-    # Serialize consumers through SQLite. No concurrent send of the same row.
-    # Telegram lacks an idempotency key: crash after acceptance but before commit
-    # is inherently ambiguous; retry may duplicate that one delivery (see DEPLOY).
+    # Claim under a short SQLite transaction. A lease lets another worker retry
+    # after a crash, while a slow Telegram request never holds the journal lock.
     with Session() as db:
         db.execute(text('BEGIN IMMEDIATE'))
         row=db.scalar(select(Outbox).where(Outbox.sent.is_(None),Outbox.available_at<=current.isoformat()).order_by(Outbox.id).limit(1))
         if row is None: db.rollback(); return False
         row.attempts+=1
-        try:
-            row.telegram_message_id=telegram.send(row.chat_id,row.body)
-            row.sent=current.isoformat(); row.last_error=None
-        except Exception as exc:
-            delay=max(getattr(exc,'retry_after',0),min(3600,2**min(row.attempts,11)*15))
-            row.available_at=(current+timedelta(seconds=delay)).isoformat()
-            row.last_error=type(exc).__name__
+        row.available_at=(current+timedelta(minutes=2)).isoformat()
+        row_id,attempt,chat,body=row.id,row.attempts,row.chat_id,row.body
         db.commit()
+    try:
+        message_id=telegram.send(chat,body)
+        error=None
+    except Exception as exc:
+        message_id=None
+        delay=max(getattr(exc,'retry_after',0),min(3600,2**min(attempt,11)*15))
+        error=type(exc).__name__
+    with Session.begin() as db:
+        row=db.get(Outbox,row_id)
+        if row.attempts!=attempt or row.sent: return True
+        if error is None:
+            row.telegram_message_id=message_id
+            row.sent=current.isoformat(); row.last_error=None
+        else:
+            row.available_at=(current+timedelta(seconds=delay)).isoformat()
+            row.last_error=error
+    # Telegram has no idempotency key: crash between remote acceptance and this
+    # commit remains ambiguous and can cause one duplicate (see DEPLOY).
     return True
 
 

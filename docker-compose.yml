@@ -88,6 +88,8 @@ services:
     volumes: ['${CODEX_HOME_PATH:-./.codex-empty}:/login:ro']
     networks: [ai-client, ai-out]
   ai-egress:
+    init: true
+    restart: unless-stopped
     build: ./docker/ai
     command: ['python', '/service/egress.py']
     user: '10001:10001'

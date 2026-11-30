@@ -72,7 +72,7 @@ def test_reminder_local_timezone_started_closed_and_dedup(client,chats):
 def test_submission_has_assessment_site_accuracy_and_hint_levels(client,chats):
     day=next(iter(catalog().values()));task=day.tasks[0]
     with Session.begin() as db:
-        log=DayLog(user_id=2,day_id=day.id,mode='site',minutes=37,feeling='трудно',reflection='Деление',started='2026-01-01T00:00:00+00:00')
+        log=DayLog(user_id=2,day_id=day.id,mode='site',minutes=37,feeling='трудно',reflection='Деление',started='2026-12-01T00:00:00+00:00')
         db.add(log);db.flush()
         db.add_all([Attempt(user_id=2,item_id='a',day_id=day.id,task_id=task.id,number=1,value='[]',correct=0,topic='деление'),
                     Attempt(user_id=2,item_id='b',day_id=day.id,task_id=task.id,number=1,value='[]',correct=1,topic='деление'),
@@ -142,7 +142,7 @@ def test_weekly_real_metrics_and_control_result(client,chats):
             db.add(DayLog(user_id=2,day_id=d.id,submitted='2026-12-01T19:00:00+00:00',minutes=30,mode='site'))
             db.add(Warmup(user_id=2,day_id=d.id,task_id=d.tasks[0].id,seconds=seconds,finished='2026-12-01T19:00:00+00:00'))
         for d,correct in [(day,0),(control,1)]:
-            db.add(Attempt(user_id=2,day_id=d.id,task_id=table.id,item_id=item.id+str(correct),number=1,value='[]',correct=correct,topic='деление'))
+            db.add(Attempt(user_id=2,day_id=d.id,task_id=(next(t.id for t in control.tasks if t.control and not t.warmup) if correct else table.id),item_id=item.id+str(correct),number=1,value='[]',correct=correct,topic='деление'))
         # Use the actual table item id so the fact is identified without answer keys.
         db.flush();row=db.scalar(select(Attempt).where(Attempt.correct==0));row.item_id=item.id;db.flush()
         body=n.weekly_text(db,2,start,end)
@@ -150,3 +150,42 @@ def test_weekly_real_metrics_and_control_result(client,chats):
         assert 'Разминка ▃▇' in body and 'Точность: 50%' in body
         assert 'деление: 1' in body and item.text in body
         assert n.label(control)+': 100%' in body
+
+def test_delivery_claim_excludes_second_worker_without_locking_journal(client,chats):
+    current=datetime.now(timezone.utc)+timedelta(seconds=1)
+    with Session.begin() as db: n.enqueue(db,'lease','message')
+    second=Mock()
+    first=Mock()
+    def remote_send(chat,body):
+        # A second consumer and a normal journal transaction can run while the
+        # first consumer waits for Telegram; the same event stays leased.
+        assert not deliver(second,current)
+        with Session.begin() as db: db.add(BotState(key='journal-write-during-send',value='ok'))
+        return 123
+    first.send.side_effect=remote_send
+    assert deliver(first,current)
+    second.send.assert_not_called()
+    with Session() as db: assert db.get(BotState,'journal-write-during-send').value=='ok'
+
+def test_abandoned_delivery_lease_expires(client,chats):
+    current=datetime.now(timezone.utc)
+    with Session.begin() as db:
+        db.add(Outbox(event_key='crashed-worker',chat_id='123',body='message',attempts=1,
+                      available_at=(current+timedelta(minutes=2)).isoformat()))
+    transport=Mock();transport.send.return_value=77
+    assert not deliver(transport,current+timedelta(seconds=119))
+    assert deliver(transport,current+timedelta(seconds=121))
+    assert not deliver(transport,current+timedelta(days=1))
+    transport.send.assert_called_once()
+
+def test_mode_is_announced_if_warmup_is_already_in_flight(client,chats):
+    day=next(iter(catalog().values()))
+    with Session.begin() as db:
+        for t in day.tasks:
+            if t.warmup: db.add(Warmup(user_id=2,day_id=day.id,task_id=t.id,finished='now',seconds=10,errors=0))
+        db.flush();n.warmup_notice(db,2,day)
+        row=db.scalar(select(Outbox));row.attempts=1;db.flush()
+        n.warmup_notice(db,2,day,'paper')
+    with Session() as db:
+        messages=list(db.scalars(select(Outbox)))
+        assert len(messages)==2 and any('режим: бумага' in m.body for m in messages)

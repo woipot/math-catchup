@@ -41,7 +41,7 @@ def warmup_notice(db, uid, day, selected=None):
         for out in db.scalars(select(Outbox).where(Outbox.event_key==key,Outbox.sent.is_(None),Outbox.attempts==0)):
             out.body=body
     enqueue(db,key,body)
-    if selected and db.scalar(select(Outbox.id).where(Outbox.event_key==key,Outbox.sent.is_not(None))): enqueue(db,f'mode:{uid}:{day.id}:{selected}',f'{label(day)} · режим: {mode(selected)}\n'+link(uid,day.id))
+    if selected and db.scalar(select(Outbox.id).where(Outbox.event_key==key,(Outbox.sent.is_not(None) | (Outbox.attempts>0)))): enqueue(db,f'mode:{uid}:{day.id}:{selected}',f'{label(day)} · режим: {mode(selected)}\n'+link(uid,day.id))
 
 
 def accuracy(attempts):
@@ -54,7 +54,7 @@ def submission_notice(db, uid, day, log):
     body=f'✅ День сдан {label(day)}\n{log.minutes} мин · {log.feeling} · режим: {mode(log.mode)}\nНепонятно: {log.reflection.strip()[:1400] or "не указано"}'
     if log.mode=='paper': body+=f'\n📷 {len(rows(db,Photo,uid,day.id))} фото ждут проверки'
     else: body+=f'\nТочность первой попытки: {accuracy(attempts)} · ошибок: {sum(a.correct==0 for a in attempts)}'
-    hints=list(db.scalars(select(Chat).where(Chat.user_id==uid,Chat.role=='assistant',Chat.hint_level.is_not(None),Chat.created>=log.started)))
+    hints=list(db.scalars(select(Chat).where(Chat.user_id==uid,Chat.role=='assistant',Chat.hint_level.is_not(None))))
     tids={t.id for t in day.tasks}
     levels=Counter(h.hint_level for h in hints if h.task_id in tids)
     if levels: body+='\nИИ: '+str(sum(levels.values()))+' подсказок; '+', '.join(f'уровень {n}: {c}' for n,c in sorted(levels.items()))
@@ -83,13 +83,14 @@ def weekly_text(db, uid, start, end):
     controls=[]
     for s in planned:
         d=catalog().get(s.day_id)
-        if d and d.control:
+        control_ids={t.id for t in d.tasks if t.control and not t.warmup and not t.bonus} if d else set()
+        if control_ids:
             log=next((l for l in logs if l.day_id==d.id),None)
             if not log: result='не сдана'
             elif log.mode=='paper':
-                marks=rows(db,PaperMark,uid,d.id)
+                marks=[m for m in rows(db,PaperMark,uid,d.id) if m.task_id in control_ids]
                 result=f'бумага: проверено {len(marks)}, верно {sum(m.result=="correct" for m in marks)}'
-            else: result=accuracy([a for a in attempts if a.day_id==d.id])
+            else: result=accuracy([a for a in attempts if a.day_id==d.id and a.task_id in control_ids])
             controls.append(f'{label(d)}: {result}')
     return (f'📊 Неделя {start:%d.%m}–{end:%d.%m}\nСдано {len(logs)} из {len(planned)} · {sum(l.minutes or 0 for l in logs)} мин'
             f'\nРазминка {graph}\nДень:мин:сек {times or "—"}\nТочность: {accuracy(attempts)}'
