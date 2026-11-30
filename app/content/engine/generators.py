@@ -36,7 +36,7 @@ def generate(token):
         return [dict(left=q*d,op=':',right=d,answer=q,factors=[q,d],diagram='УГОЛОК') for q,d in chosen]
     if "ТАБЛИЦА" in token:
         count = int(re.search(r"ТАБЛИЦА\s+(\d+)", token)[1])
-        mul_count = round(count * .6)
+        mul_count = count // 2
         ops = ["·"] * mul_count + [":"] * (count - mul_count)
         emphasis = "упор" in token
         pool = [(a, b) for a in range(2, 10) for b in range(2, 10)]

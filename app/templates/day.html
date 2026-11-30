@@ -3,14 +3,14 @@
 <a class="back-link" href="/today">К плану месяца</a>
 <div class="lesson-download">{{ pdf_button('Скачать занятие дня (PDF)') }}</div>
 <div class="page-top"><span class="eyebrow">{{ day.month }} · {{ 'КАНИКУЛЫ' if day.week==5 else 'НЕДЕЛЯ ' ~ day.week }} · ДЕНЬ {{ day.number }}</span><span class="date-pill">{{ photos|length ~ ' фото' if log.mode=='paper' else completed ~ ' / ' ~ total }}</span></div>
-<h1 class="lesson-title">{{ day.title }}</h1>
+<h1 class="lesson-title">{{ day.title }}</h1>{% if day.full_control %}<p class="notice">Подсказки ИИ сегодня не работают</p>{% endif %}
 {% set steps=[('warmup','Разминка'),('mode','Выбор режима'),('lesson','Занятие'),('submit','Сдать день')] %}
 <nav class="lesson-steps" aria-label="Шаги урока">{% for key,label in steps %}{% set enabled=key=='warmup' or (ready and (key=='mode' or log.mode)) %}<a {% if enabled %}href="/day/{{ day.id }}?step={{ key }}"{% else %}aria-disabled="true"{% endif %} {% if step==key %}aria-current="step"{% endif %}><span>{{ '✓' if (key=='warmup' and ready) or (key=='mode' and log.mode) or (key in ('lesson','submit') and log.submitted) else loop.index }}</span>{{ label }}</a>{% endfor %}</nav>
 <div data-lesson-step="{{ step }}" data-day-id="{{ day.id }}">
 {% if step=='warmup' %}
 <div class="section-heading"><h2>Разминка</h2>{% if task %}<span class="timer" id="timer">00:00</span>{% endif %}</div>
 {% if log.warmup_skipped %}<p class="notice">Ты нажал «Не могу сейчас». Это записано в журнале.</p>{% endif %}
-{% if task %}{% include 'trainer_body.html' %}{% else %}<section class="panel"><p>В этом дне нет онлайн-разминки. Можно выбирать режим.</p><a class="button primary" href="/day/{{ day.id }}?step=mode">Дальше</a></section>{% endif %}
+{% if task %}{% for s in day_warmup_sections|default([]) %}{% for b in s.blocks if b.kind!='task' %}{{ learning_box(b) }}{% endfor %}{% endfor %}{% include 'trainer_body.html' %}{% else %}<section class="panel"><p>В этом дне нет онлайн-разминки. Можно выбирать режим.</p><a class="button primary" href="/day/{{ day.id }}?step=mode">Дальше</a></section>{% endif %}
 <div class="warmup-bottom">{{ pdf_button('Скачать печатную версию занятия (PDF)') }}{% if not log.submitted %}<form action="/day/{{ day.id }}/skip-warmup" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button">Не могу сейчас</button></form>{% endif %}</div>
 {% elif step=='mode' %}
 <h2>Как будешь решать?</h2><p class="muted">Выбор сохранится на этот день. Его можно сменить.</p>
@@ -26,7 +26,7 @@
 <p class="muted">Пиши ход решения. Ответы вводить не нужно — репетитор проверит листы.</p>
 </section>
 <details class="panel reference"><summary>Правила и примеры дня</summary>{% for s in sections %}{% for b in s.blocks if b.kind!='task' %}{{ learning_box(b) }}{% endfor %}{% endfor %}</details>
-<section class="panel"><h2>Не понимаю задание</h2><label>Номер задания<select id="help-task"><option value="">Выбери задание</option>{% for s in sections %}{% for b in s.blocks if b.kind=='task' %}<option value="/help/{{ b.task.id }}">№ {{ b.task.number }}</option>{% endfor %}{% endfor %}</select></label><button type="button" class="button secondary" id="help-open">Не понимаю</button></section>
+<section class="panel"><h2>Не понимаю задание</h2><label>Номер задания<select id="help-task"><option value="">Выбери задание</option>{% for s in sections %}{% for b in s.blocks if b.kind=='task' %}<option value="/help/{{ b.task.id }}" {% if b.task.control %}disabled{% endif %}>№ {{ b.task.number }}{{ " · контрольная" if b.task.control else "" }}</option>{% endfor %}{% endfor %}</select></label><button type="button" class="button secondary" id="help-open" {% if day.full_control %}disabled{% endif %}>Не понимаю</button></section>
 <section class="panel" id="paper-photos"><h2>Фотографии листов</h2><p class="muted">Нужно хотя бы 1 фото, всего до 10. Все записи должны быть видны.</p>{{ gallery(photos) }}
 <form class="photo-form stack" action="/api/day/{{ day.id }}/photos" method="post" enctype="multipart/form-data" data-limit="{{ [0,10-photos|length]|max }}"><label>Снять или выбрать фото<input type="file" name="photos" accept="image/jpeg,image/png,image/webp" capture="environment" multiple required {% if photos|length>=10 %}disabled{% endif %}></label><button class="button primary" {% if photos|length>=10 %}disabled{% endif %}>Загрузить фото</button><span class="upload-status" role="status"></span></form><small class="muted">Фото автоматически уменьшаются перед отправкой.</small></section>
 {{ feedback() }}

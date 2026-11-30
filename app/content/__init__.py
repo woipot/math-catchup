@@ -38,6 +38,9 @@ class Task:
     warmup: bool = False
     table: bool = False
     unavailable: str = ''
+    bonus: bool = False
+    control: bool = False
+    squares: bool = False
 
 @dataclass
 class Lesson:
@@ -50,6 +53,7 @@ class Lesson:
     sections: list
     tutor: str
     source: str
+    control: bool = False
     @property
     def tasks(self):
         return [b['task'] for s in self.sections for b in s['blocks'] if 'task' in b]
@@ -63,7 +67,9 @@ def decimal(value):
     return Decimal(normalize(value))
 
 def arithmetic(text):
-    tree = ast.parse(normalize(text), mode='eval')
+    expression=model.power_expression(text)
+    if len(expression)>500: raise ValueError('Слишком длинное выражение')
+    tree = ast.parse(normalize(expression), mode='eval')
     def visit(n):
         if isinstance(n, ast.Expression): return visit(n.body)
         if isinstance(n, ast.Constant) and type(n.value) in (int,float): return Decimal(str(n.value))
@@ -74,6 +80,7 @@ def arithmetic(text):
             if isinstance(n.op, ast.Sub): return a-b
             if isinstance(n.op, ast.Mult): return a*b
             if isinstance(n.op, ast.Div): return a/b
+            if isinstance(n.op, ast.Pow) and b==int(b) and 0<=b<=100 and abs(a)<=10000: return a**int(b)
         raise ValueError('Не арифметическое выражение')
     return visit(tree)
 
@@ -114,7 +121,7 @@ def render_text(text,filled=False):
             except (ValueError,AttributeError,TypeError):
                 result.append('<span class="paper-token">'+html.escape(piece.strip('[]'))+' · реши на бумаге</span>')
         else:
-            value=html.escape(piece)
+            value=model.math_markup(html.escape(piece))
             value=re.sub(r'\*\*(.+?)\*\*',r'<strong>\1</strong>',value)
             result.append(value.replace('\n','<br>'))
     return ''.join(result)
@@ -151,10 +158,28 @@ def make_item(task_id,label,q,a,intro,topic):
         item.choices={name:['да','нет'] for name in item.fields}
         item.expected=['да' if n%d==0 else 'нет' for d in divisors]
         return item
+    if 'Запиши степенью' in intro:
+        factors=[arithmetic(v) for v in q.split('·')]
+        if factors and all(v==factors[0] for v in factors):
+            item.kind='power'; item.fields=['Основание','Показатель']; item.expected=[str(factors[0]),str(len(factors))]; return item
+    if 'степенью и числом' in context:
+        item.kind='power'; item.fields=['Основание','Показатель','Число']; item.expected=['4','4','256']; return item
+    if 'Сравни (поставь' in intro:
+        left,right=q.split(' и '); a1,b1=arithmetic(left),arithmetic(right)
+        item.kind='signs'; item.fields=['Знак']; item.choices={'Знак':['>','<','=']}; item.expected=['>' if a1>b1 else '<' if a1<b1 else '=']; return item
     if '135 конфет' in q and 'Если можно' in q:
         item.kind='signs'; item.fields=['В 9 коробок?','По сколько в 9','В 2 коробки?','В 5 коробок?','По сколько в 5']
         item.choices={name:['да','нет'] for name in item.fields if '?' in name}
         item.expected=['да','15','нет','да','27']; return item
+    if 'Когда он закончился' in q:
+        match=re.search(r'(\d+):(\d+)',a);item.fields=['Часы','Минуты'];item.expected=list(match.groups());return item
+    if 'увеличивается или уменьшается' in q:
+        item.kind='signs';item.fields=['Расстояние','За час, км','Через 3 часа, км'];item.choices={'Расстояние':['увеличивается','уменьшается']};item.expected=['увеличивается','9','27'];return item
+    if 'Расставь знаки' in intro or 'Разложи' in intro or 'множител' in intro.lower():
+        item.kind='manual'; item.fields=['Разложение и объяснение']
+        if 'между четырьмя двойками' in intro and len(re.findall(r'\d+',a.split('(')[0]))!=4:
+            item.key='⚠ В исходном ответе пять двоек. Четырьмя двойками без скобок возможны 8, 10, 16; для 12 нужны скобки: (2 + 2 + 2) · 2. Исходный ответ: '+a
+        return item
     if not a or (re.search(r'Почему|Где ошибка|В чём|Объясни|Прав ли|Перепиши|Мои трудные',context,re.I) and 'Найди ошиб' not in intro):
         item.kind='manual'; item.fields=['Решение и объяснение']; return item
     if 'семейк' in intro.lower():
@@ -186,6 +211,12 @@ def make_item(task_id,label,q,a,intro,topic):
     if 'семейк' in context or 'Не деля' in intro or 'Поставь «+»' in intro or re.search(r'делится ли|Если можно|на 3\?|на 5\?|на 9\?',q,re.I):
         item.kind='manual'; item.fields=['Ответ с объяснением']; return item
     # Multiple final quantities: retain every requested value, not intermediate work.
+    if 'Сколько это минут' in q:
+        item.fields=['Километров','Минут']; item.expected=['120','90']; return item
+    if 'Пачка из 6 яиц' in q:
+        item.fields=['Одно яйцо, рублей','10 яиц, рублей']; item.expected=['15','150']; return item
+    if 'Тетрадь стоит 40' in q:
+        item.fields=['30 тетрадей, рублей','Каждому, рублей']; item.expected=['1200','400']; return item
     if 'крит' in q and 'Сколько критов' in q:
         item.fields=['Урон крита','Число критов']; item.expected=['27','5']; return item
     if 'Сколько часов в неделю' in q:
@@ -214,7 +245,9 @@ def compile_day(month,week,day,when,source):
                 _,ap=model.parts(b.answer)
                 for label,a in ap: all_answers[label]=a
     sections=[]
-    if day.note: sections.append({'title':'Инструкция','blocks':[{'kind':'rule','label':'Инструкция','text':day.note}]})
+    if day.note:
+        note=re.search(r'В шапке: «([^»]+)»',day.note)
+        sections.append({'title':'Инструкция','blocks':[{'kind':'rule','label':'Инструкция','text':note[1] if note else day.note}]})
     for s in day.sections:
         blocks=[]
         for b in s.blocks:
@@ -222,7 +255,7 @@ def compile_day(month,week,day,when,source):
             tid=dayid+'-t'+str(b.number)
             text=re.sub(r'\n(?:Строка|Внизу).*','',b.text)
             intro,qp=model.parts(text)
-            task=Task(tid,b.number,intro,text,[],warmup='Разминка' in s.title or ('Каникулы' in day.title and b.number==1),table='[ТАБЛИЦА' in text)
+            task=Task(tid,b.number,intro,text,[],warmup='Разминка' in s.title or ('Каникулы' in day.title and b.number==1),table='[ТАБЛИЦА' in text,bonus=s.bonus,control=day.control or s.control)
             topic=topic_for(day.title,s.title,text)
             tokens=re.findall(r'\[ГЕН[^\]]+\]',text)
             if tokens:
@@ -239,6 +272,10 @@ def compile_day(month,week,day,when,source):
             elif task.table:
                 task.items=[Item(tid+f'-i{a}x{b}',f'{a}×{b}',f'{a} · {b}',expected=[str(a*b)],key=str(a*b),topic='Таблица умножения') for a in range(2,10) for b in range(2,10)]
                 task.intro=text.split('`')[0]
+            elif 'Таблица квадратов' in text:
+                task.squares=True
+                task.intro='Таблица квадратов — заполни.'
+                task.items=[Item(tid+f'-i{n}',str(n),f'{n}²',expected=[str(n*n)],key=str(n*n),topic='Степени') for n in range(1,16)]
             elif 'Поставь «+»' in text:
                 task.intro=intro
                 for n in [126,235,340,999,1002,4515,7380,28]:
@@ -253,13 +290,17 @@ def compile_day(month,week,day,when,source):
                     task.items.append(make_item(tid,label,q,a,intro,topic))
             task.warmup=bool(task.warmup and (task.table or tokens))
             blocks.append({'kind':'task','task':task})
-        if blocks: sections.append({'title':s.title,'blocks':blocks})
-    return Lesson(dayid,month,week,day.number,day.title,when.isoformat(),sections,day.tutor,source)
+        if blocks: sections.append({'title':s.title,'blocks':blocks,'bonus':s.bonus,'control':day.control or s.control})
+    return Lesson(dayid,month,week,day.number,day.title,when.isoformat(),sections,day.tutor,source,day.control or any(s.control for s in day.sections))
 
 def holiday_date(label,month,fallback):
     names=('января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря')
-    match=re.fullmatch(r'(\d{1,2})\s+('+'|'.join(names)+r')(?:\s+(\d{4}))?',label.strip())
-    if not match: return fallback
+    match=re.search(r'(?<!\d)(\d{1,2})\s+('+'|'.join(names)+r')(?:\s+(\d{4}))?',label.strip())
+    if not match:
+        numeric=re.search(r'(?<!\d)(\d{1,2})[.](\d{1,2})(?:[.](\d{4}))?(?!\d)',label)
+        if not numeric: return fallback
+        year,source_month=map(int,month.split('-'));number=int(numeric[2])
+        return date(int(numeric[3]) if numeric[3] else year+int(number<source_month),number,int(numeric[1]))
     year,source_month=map(int,month.split('-')); number=names.index(match[2])+1
     return date(int(match[3]) if match[3] else year+int(number<source_month),number,int(match[1]))
 
@@ -274,7 +315,7 @@ def catalog():
         dm=re.search(r'\*\*Даты:\*\*\s*(\d+)',text)
         start=date.fromisoformat(month+'-'+dm[1].zfill(2))
         for offset,day in enumerate(week.days):
-            lesson=compile_day(month,number,day,start+timedelta(days=offset),str(path))
+            lesson=compile_day(month,number,day,holiday_date(day.date_label or day.title,month,start+timedelta(days=offset)),str(path))
             lessons[lesson.id]=lesson
         if week.holidays:
             hm=re.search(r'# Каникулы[^\n]*?·\s*(\d+)[–-]',text)

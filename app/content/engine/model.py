@@ -19,6 +19,14 @@ class Section:
     title: str
     blocks: list = field(default_factory=list)
 
+    @property
+    def bonus(self):
+        return 'бонус' in self.title.lower()
+
+    @property
+    def control(self):
+        return 'контрольная' in self.title.lower()
+
 
 @dataclass
 class Day:
@@ -29,6 +37,10 @@ class Day:
     note: str = ""
     holiday: bool = False
     date_label: str = ""
+
+    @property
+    def control(self):
+        return 'итоговая контрольная' in self.title.lower()
 
 
 @dataclass
@@ -161,3 +173,15 @@ def item_label(index):
         index,remainder=divmod(index-1,len(alphabet))
         result=alphabet[remainder]+result
     return result
+
+
+SUPERSCRIPTS = str.maketrans('⁰¹²³⁴⁵⁶⁷⁸⁹', '0123456789')
+
+def math_markup(escaped):
+    """Only numeric sub/sup tags are allowed through escaped source HTML."""
+    escaped = re.sub(r'&lt;(sub|sup)&gt;(\d+)&lt;/\1&gt;', r'<\1>\2</\1>', escaped)
+    return re.sub(r'[⁰¹²³⁴⁵⁶⁷⁸⁹]+', lambda m: '<sup>'+m[0].translate(SUPERSCRIPTS)+'</sup>', escaped)
+
+def power_expression(text):
+    """Unicode powers, including powers of a parenthesized expression."""
+    return re.sub(r'[⁰¹²³⁴⁵⁶⁷⁸⁹]+', lambda m: '**'+m[0].translate(SUPERSCRIPTS), text)

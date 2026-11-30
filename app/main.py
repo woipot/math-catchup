@@ -159,7 +159,7 @@ def day_page(day_id:str,request:Request,u=Depends(student),db=Depends(db_session
     block=max(0,min(block,len(sections)-1))
     current=next((t for t in warmups if not runs.get(t.id) or not runs[t.id].finished),warmups[0] if warmups else None)
     marks={m.task_id:m for m in db.scalars(select(PaperMark).where(PaperMark.user_id==u.id,PaperMark.day_id==day.id))}
-    return page(request,'day.html',day={'id':day.id,'title':day.title,'week':day.week,'number':day.number,'month':day.month},sections=sections,states=states,photos=photos,log=log,completed=sum(v['done'] for v in states.values()),total=len(states),step=step,block=block,ready=ready,pdf_ready=bool(day_pdf(day)),warmups=[public_task(t) for t in warmups],task=public_task(current) if current else None,run=runs.get(current.id) if current else None,marks=marks)
+    return page(request,'day.html',day={'id':day.id,'title':day.title,'week':day.week,'number':day.number,'month':day.month,'control':day.control,'full_control':bool(day.tasks) and all(t.control for t in day.tasks)},day_warmup_sections=[s for s in day.sections if 'Разминка' in s['title']],sections=sections,states=states,photos=photos,log=log,completed=sum(states[i.id]['done'] for t in day.tasks if not t.bonus for i in t.items),total=sum(len(t.items) for t in day.tasks if not t.bonus),step=step,block=block,ready=ready,pdf_ready=bool(day_pdf(day)),warmups=[public_task(t) for t in warmups],task=public_task(current) if current else None,run=runs.get(current.id) if current else None,marks=marks)
 
 @app.post('/day/{day_id}/skip-warmup',dependencies=[Depends(csrf)])
 def skip_warmup(day_id:str,u=Depends(student),db=Depends(db_session,scope="function")):
@@ -348,6 +348,7 @@ def help_page(task_id:str,request:Request,u=Depends(student),db=Depends(db_sessi
     entry=lookup()[1].get(task_id)
     if not entry: raise HTTPException(404,'Задание не найдено')
     day,task=entry; lesson_access(db,u.id,day.id)
+    if task.control: raise HTTPException(403,'Подсказки ИИ сегодня не работают: контрольная')
     messages=list(db.scalars(select(Chat).where(Chat.user_id==u.id,Chat.task_id==task_id).order_by(Chat.id)))
     return page(request,'help.html',day={'id':day.id,'title':day.title},task={'id':task.id,'number':task.number,'text':student_task_text(task)},messages=messages,connected=bool(__import__('os').getenv('OPENAI_API_KEY')),limit=config.AI_DAILY_LIMIT)
 
@@ -359,6 +360,7 @@ def help_message(task_id:str,request:Request,u=Depends(student),db=Depends(db_se
     value=str((payload or {}).get('message','')).strip()
     if not value or len(value)>2000: raise HTTPException(422,'Сообщение: от 1 до 2000 символов')
     lock(db); day,task=entry; lesson_access(db,u.id,day.id)
+    if task.control: raise HTTPException(403,'Подсказки ИИ сегодня не работают: контрольная')
     count=db.scalar(select(func.count()).select_from(Chat).where(Chat.user_id==u.id,Chat.role=='user',Chat.date==today().isoformat()))
     if count>=config.AI_DAILY_LIMIT: raise HTTPException(429,'Сегодня лимит подсказок исчерпан. Продолжим завтра.')
     db.add(Chat(user_id=u.id,task_id=task_id,role='user',text=value,date=today().isoformat())); db.commit()
@@ -388,7 +390,8 @@ def tutor_index(request:Request,u=Depends(tutor),db=Depends(db_session,scope="fu
             day=catalog().get(log.day_id)
             if not day: continue
             marked=set(db.scalars(select(PaperMark.task_id).where(PaperMark.user_id==pupil.id,PaperMark.day_id==day.id)))
-            total=sum(not t.warmup for t in day.tasks)
+            marked &= {t.id for t in day.tasks if not t.warmup and not t.bonus}
+            total=sum(not t.warmup and not t.bonus for t in day.tasks)
             if len(marked)<total: pending.append({'pupil':pupil,'day':day,'marked':len(marked),'total':total})
     return page(request,'tutor.html',cards=cards,pending=pending)
 

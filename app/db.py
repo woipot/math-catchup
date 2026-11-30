@@ -36,6 +36,7 @@ class Schedule(Base):
     day_id = Column(String, nullable=False)
     date = Column(String, nullable=False)
     access = Column(String, default='auto', nullable=False)
+    source_date = Column(String)
     __table_args__ = (UniqueConstraint('user_id', 'day_id'),)
 
 class DayLog(Base):
@@ -145,6 +146,9 @@ def init_db():
     # create_all does not upgrade existing SQLite tables. Add nullable columns
     # in one write transaction; repeated startup preserves every existing row.
     with engine.begin() as conn:
+        schedule_columns={c['name'] for c in inspect(conn).get_columns('schedule')}
+        if 'source_date' not in schedule_columns:
+            conn.exec_driver_sql('ALTER TABLE schedule ADD COLUMN source_date VARCHAR')
         columns={c['name'] for c in inspect(conn).get_columns('day_logs')}
         legacy='mode' not in columns
         for name in ('mode','warmup_skipped','lesson_started'):

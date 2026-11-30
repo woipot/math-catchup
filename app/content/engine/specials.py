@@ -176,7 +176,16 @@ def work_table(headers,rows,cls=''):
     return '<table class="work-table '+cls+'"><thead><tr>'+''.join('<th>'+html.escape(str(h))+'</th>' for h in headers)+'</tr></thead><tbody>'+''.join('<tr>'+''.join('<td>'+html.escape(str(v))+'</td>' for v in row)+'</tr>' for row in rows)+'</tbody></table>'
 
 
+def square_grid(rows, columns):
+    size=24
+    paths=''.join(f'<path d="M {x*size} 0 V {rows*size}"/>' for x in range(columns+1))
+    paths+=''.join(f'<path d="M 0 {y*size} H {columns*size}"/>' for y in range(rows+1))
+    return f'<svg class="square-grid" xmlns="http://www.w3.org/2000/svg" width="{columns*size+2}" height="{rows*size+2}" viewBox="-1 -1 {columns*size+2} {rows*size+2}" role="img" aria-label="Сетка {rows} на {columns}"><g fill="none" stroke="#667078" stroke-width="1">{paths}</g></svg>'
+
+
 def special(token,filled=False,notebook=False):
+    cells=re.fullmatch(r'\[КЛЕТКИ (\d+)×(\d+)\]',token)
+    if cells: return square_grid(*map(int,cells.groups()))
     value=token.strip('[]').strip()
     if value.startswith("ТОЧКИ"):
         r,c=map(int,re.search(r"(\d+)\s*[×xх]\s*(\d+)",value).groups())

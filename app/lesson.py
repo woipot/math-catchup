@@ -4,7 +4,7 @@ from . import config
 
 
 def public_task(task):
-    return {k:getattr(task,k) for k in ('id','number','intro','warmup','table','unavailable')} | {'items':[i.public() for i in task.items]}
+    return {k:getattr(task,k) for k in ('id','number','intro','warmup','table','unavailable','bonus','control','squares')} | {'items':[i.public() for i in task.items]}
 
 
 def lesson_sections(day):
@@ -21,7 +21,7 @@ def lesson_sections(day):
         if any(b.get('task') and b['task'].warmup for b in section['blocks']):
             title=title.replace('Разминка и повторение','Повторение').replace('Разминка','После разминки')
         name,_,minutes=title.partition('≈')
-        sections.append({'title':title,'name':name.strip(),'minutes':minutes.strip(),
+        sections.append({'bonus':section.get('bonus','Бонус' in title),'control':section.get('control',False),'title':title,'name':name.strip(),'minutes':minutes.strip(),
                          'blocks':pending+blocks,'numbers':[b['task']['number'] for b in blocks if b['kind']=='task']})
         pending=[]
     if pending:
@@ -36,3 +36,7 @@ def day_pdf(day):
     name=f'К_Д{day.number}.pdf' if day.week==5 else f'Н{day.week}_Д{day.number}.pdf'
     path=folder/'Дни'/name
     return path if path.is_file() else None
+
+
+def required_items(day):
+    return [item for task in day.tasks if not task.bonus for item in task.items]

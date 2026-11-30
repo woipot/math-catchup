@@ -13,10 +13,17 @@ def today():
     return datetime.now(TIMEZONE).date()
 
 def ensure_schedule(db,user_id):
-    existing={s.day_id for s in db.scalars(select(Schedule).where(Schedule.user_id==user_id))}
+    existing={s.day_id:s for s in db.scalars(select(Schedule).where(Schedule.user_id==user_id))}
     for d in catalog().values():
-        if d.id not in existing:
-            db.execute(insert(Schedule).values(user_id=user_id,day_id=d.id,date=d.date,access='auto').on_conflict_do_nothing(index_elements=['user_id','day_id']))
+        row=existing.get(d.id)
+        if row is None:
+            db.execute(insert(Schedule).values(user_id=user_id,day_id=d.id,date=d.date,source_date=d.date,access='auto').on_conflict_do_nothing(index_elements=['user_id','day_id']))
+        else:
+            # v1 had only four holiday days, on 28–31 December. Preserve tutor
+            # overrides; move only the old automatic date of holiday day 4.
+            previous=row.source_date or ('2026-12-31' if d.id=='2026-12-w5-d4' else d.date)
+            if row.access=='auto' and row.date==previous: row.date=d.date
+            row.source_date=d.date
     db.flush()
 
 def schedule_for(db,user_id):
@@ -70,9 +77,9 @@ def progress(db,user_id,month=None):
     answered={a.item_id for a in attempts}
     rows=[]
     for d in days:
-        count=sum(i.id in answered for t in d.tasks for i in t.items); total=sum(len(t.items) for t in d.tasks)
+        count=sum(i.id in answered for t in d.tasks if not t.bonus for i in t.items); total=sum(len(t.items) for t in d.tasks if not t.bonus)
         log=bylog.get(d.id); sch=schedule[d.id]
-        done=bool(log and log.submitted and (log.mode=='paper' or count==total) and not any(t.unavailable for t in d.tasks))
+        done=bool(log and log.submitted and (log.mode=='paper' or count==total) and not any(t.unavailable for t in d.tasks if not t.bonus))
         status='done' if done else ('partial' if count or (log and log.submitted) else ('missed' if sch.date<today().isoformat() else 'future'))
         rows.append({'day':d,'schedule':sch,'log':log,'count':count,'total':total,'status':status,'available':available(sch)})
     month_attempts=[a for a in attempts if a.day_id in selected_ids]
