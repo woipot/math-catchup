@@ -1,12 +1,13 @@
 """Durable single-consumer Telegram worker. No network activity without a token."""
 from datetime import datetime, timedelta, timezone
 import os
-import sys
 import time
 import httpx
 from sqlalchemy import select, text
+from sqlalchemy.dialects.sqlite import insert
 from .db import Session, init_db, Outbox, BotState
-from .notifications import enqueue, schedule_notifications
+from .notifications import schedule_notifications, status_text
+from .telegram_chats import allowed_chats
 
 class DeliveryError(Exception):
     def __init__(self, retry_after=0): self.retry_after=retry_after
@@ -25,14 +26,41 @@ class Telegram:
         return self.call('sendMessage',chat_id=chat,text=body,link_preview_options={'is_disabled':True})['message_id']
 
 
+def expand_notifications(db, current):
+    allowed=allowed_chats()
+    sources=list(db.scalars(select(Outbox).where(Outbox.chat_id.startswith('role:'),Outbox.sent.is_(None))))
+    for source in sources:
+        for chat in allowed.get(source.audience,set()):
+            # Tutor receives all notices; a chat with both roles needs only
+            # the tutor's reminder (with the tutor URL).
+            if source.audience=='student' and chat in allowed['tutor']: continue
+            db.execute(insert(Outbox).values(event_key=source.event_key,chat_id=chat,
+                       audience=source.audience,body=source.body,available_at=current.isoformat())
+                       .on_conflict_do_nothing(index_elements=['event_key','chat_id']))
+        source.sent=current.isoformat()
+    db.flush()
+
+
+def permitted(row):
+    allowed=allowed_chats()
+    if row.audience=='help': return row.event_key.startswith('help:')
+    if row.audience=='trusted': return row.chat_id in (allowed['tutor'] | allowed['student'])
+    # Old queues have no audience: conservatively allow tutor chats only.
+    return row.chat_id in allowed.get(row.audience or 'tutor',set())
+
+
 def deliver(telegram, current=None):
     current=current or datetime.now(timezone.utc)
     # Claim under a short SQLite transaction. A lease lets another worker retry
     # after a crash, while a slow Telegram request never holds the journal lock.
     with Session() as db:
         db.execute(text('BEGIN IMMEDIATE'))
+        expand_notifications(db,current)
         row=db.scalar(select(Outbox).where(Outbox.sent.is_(None),Outbox.available_at<=current.isoformat()).order_by(Outbox.id).limit(1))
-        if row is None: db.rollback(); return False
+        if row is None: db.commit(); return False
+        if not permitted(row):
+            row.sent=current.isoformat(); row.last_error='ChatNotAllowed'
+            db.commit(); return True
         row.attempts+=1
         row.available_at=(current+timedelta(minutes=2)).isoformat()
         row_id,attempt,chat,body=row.id,row.attempts,row.chat_id,row.body
@@ -58,17 +86,26 @@ def deliver(telegram, current=None):
     return True
 
 
-def process_updates(db, updates):
-    allowed={os.getenv(k,'').strip() for k in ('TELEGRAM_TUTOR_CHAT_ID','TELEGRAM_STUDENT_CHAT_ID')}-{''}
+def process_updates(db, updates, username='', current=None):
+    allowed=allowed_chats()
     for update in updates:
-        message=update.get('message',{})
+        message=update.get('message') or update.get('channel_post',{})
         chat=str(message.get('chat',{}).get('id',''))
-        command=message.get('text','').split()
-        if chat in allowed and command and command[0].split('@')[0]=='/start':
-            # Explicit destination, never broadcast /start to another chat.
-            from sqlalchemy.dialects.sqlite import insert
-            db.execute(insert(Outbox).values(event_key='start:'+str(update['update_id']),chat_id=chat,
-                       body=f'Ваш chat id: {chat}\nУведомления математики подключены.').on_conflict_do_nothing(index_elements=['event_key','chat_id']))
+        words=message.get('text','').split()
+        command,_,target=(words[0] if words else '').partition('@')
+        body=audience=None
+        if target and target.lower()!=username.lower(): command=''
+        if chat and command=='/help':
+            kind={'private':'личный','group':'группа','supergroup':'группа','channel':'канал'}.get(message.get('chat',{}).get('type'),'неизвестный')
+            body=f'ID этого чата: {chat}\nТип чата: {kind}\nВпишите ID в .env → TELEGRAM_ALLOWED_CHATS: tutor:<id> или student:<id>.'
+            audience='help'
+        elif chat in allowed['tutor'] and command=='/status':
+            body=status_text(db,current); audience='tutor'
+        elif chat in (allowed['tutor'] | allowed['student']) and command=='/start':
+            body=f'Ваш chat id: {chat}\nУведомления математики подключены.'; audience='trusted'
+        if body:
+            db.execute(insert(Outbox).values(event_key=command[1:]+':'+str(update['update_id']),chat_id=chat,
+                       audience=audience,body=body).on_conflict_do_nothing(index_elements=['event_key','chat_id']))
         state=db.get(BotState,'offset')
         offset=str(update['update_id']+1)
         if state: state.value=str(max(int(state.value),int(offset)))
@@ -79,21 +116,21 @@ def main():
     token=os.getenv('TELEGRAM_BOT_TOKEN','')
     if not token:
         while True: time.sleep(60)
-    telegram=Telegram(token); init_db()
-    if sys.argv[1:]==['chat-ids']:
-        # Bootstrap: prints IDs only; no reply to unconfigured chats.
-        updates=telegram.call('getUpdates',timeout=0)
-        print('\n'.join(sorted({str(u.get('message',{}).get('chat',{}).get('id','')) for u in updates})) or 'Нет сообщений. Сначала отправьте /start боту.')
-        return
+    allowed_chats()  # Fail closed on malformed configuration, without its values.
+    telegram=Telegram(token); init_db(); username=''
     while True:
         try:
+            if not username:
+                username=telegram.call('getMe')['username']
+                telegram.call('setMyCommands',commands=[{'command':'help','description':'ID и тип этого чата'},
+                                                       {'command':'status','description':'Статус дня (для репетитора)'}])
             with Session.begin() as db: schedule_notifications(db)
             for _ in range(20):
                 if not deliver(telegram): break
             with Session() as db:
                 state=db.get(BotState,'offset'); offset=int(state.value) if state else 0
-            updates=telegram.call('getUpdates',offset=offset,timeout=20,allowed_updates=['message'])
-            with Session.begin() as db: process_updates(db,updates)
+            updates=telegram.call('getUpdates',offset=offset,timeout=20,allowed_updates=['message','channel_post'])
+            with Session.begin() as db: process_updates(db,updates,username)
         except Exception:
             time.sleep(5)
 

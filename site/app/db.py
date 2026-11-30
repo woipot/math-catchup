@@ -147,6 +147,7 @@ class Outbox(Base):
     id = Column(Integer, primary_key=True)
     event_key = Column(String, nullable=False)
     chat_id = Column(String, nullable=False)
+    audience = Column(String)
     body = Column(Text, nullable=False)
     created = Column(String, default=now, nullable=False)
     available_at = Column(String, default=now, nullable=False)
@@ -166,6 +167,8 @@ def init_db():
     # create_all does not upgrade existing SQLite tables. Add nullable columns
     # in one write transaction; repeated startup preserves every existing row.
     with engine.begin() as conn:
+        if 'audience' not in {c['name'] for c in inspect(conn).get_columns('outbox')}:
+            conn.exec_driver_sql('ALTER TABLE outbox ADD COLUMN audience VARCHAR')
         if 'hint_level' not in {c['name'] for c in inspect(conn).get_columns('chats')}:
             conn.exec_driver_sql('ALTER TABLE chats ADD COLUMN hint_level INTEGER')
         schedule_columns={c['name'] for c in inspect(conn).get_columns('schedule')}

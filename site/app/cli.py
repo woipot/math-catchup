@@ -45,7 +45,11 @@ def reset_demo(credentials_file,fixture_file):
 def main():
     parser=argparse.ArgumentParser(description='Управление журналом математики')
     commands=parser.add_subparsers(dest='command',required=True)
-    tutor=commands.add_parser('create-tutor'); tutor.add_argument('--login'); tutor.add_argument('--name')
+    for role in ('tutor','student'):
+        account=commands.add_parser('create-'+role)
+        account.add_argument('--login'); account.add_argument('--name')
+        account.add_argument('--prompt-password',action='store_true',help='Ввести пароль скрыто вместо генерации')
+        if role=='student': account.add_argument('--tutor-login',help='Обязательно, если репетиторов несколько')
     demo=commands.add_parser('create-demo',help='Только для локального QA')
     demo.add_argument('--credentials-file',type=Path,default=ROOT/'.local-test-credentials')
     reset=commands.add_parser('reset-demo',help='Сбросить только данные QA-ученика перед повторным E2E')
@@ -55,15 +59,30 @@ def main():
     commands.add_parser('backup')
     recovery=commands.add_parser('restore'); recovery.add_argument('path')
     args=parser.parse_args(); init_db()
-    if args.command=='create-tutor':
-        login=args.login or input('Логин репетитора: ').strip(); name=args.name or input('Имя: ').strip()
-        password=getpass.getpass('Пароль (не менее 10 символов): ')
-        if password!=getpass.getpass('Повторите пароль: '): parser.error('Пароли не совпадают')
-        if not login or not name: parser.error('Нужны логин и имя')
+    if args.command in ('create-tutor','create-student'):
+        role=args.command.removeprefix('create-')
+        login=(args.login or input('Логин: ')).strip(); name=(args.name or input('Имя: ')).strip()
+        if not login or len(login)>80 or not name or len(name)>100: parser.error('Нужны логин до 80 и имя до 100 символов')
+        password=secrets.token_urlsafe(18)
+        if args.prompt_password:
+            password=getpass.getpass('Пароль (не менее 10 символов): ')
+            if password!=getpass.getpass('Повторите пароль: '): parser.error('Пароли не совпадают')
+        try: encoded=hash_password(password)
+        except ValueError as exc: parser.error(str(exc))
         with Session.begin() as db:
             if db.scalar(select(User).where(User.login==login)): parser.error('Логин уже занят')
-            db.add(User(login=login,name=name,role='tutor',password=hash_password(password)))
-        print('Репетитор создан')
+            tutor_id=None
+            if role=='student':
+                query=select(User).where(User.role=='tutor')
+                if args.tutor_login: query=query.where(User.login==args.tutor_login)
+                tutors=list(db.scalars(query))
+                if len(tutors)!=1: parser.error('Укажите --tutor-login существующего репетитора')
+                tutor_id=tutors[0].id
+            account=User(login=login,name=name,role=role,password=encoded,tutor_id=tutor_id)
+            db.add(account); db.flush()
+            if role=='student': schedule_for(db,account.id)
+        print('Аккаунт создан: '+login)
+        if not args.prompt_password: print('Пароль (показывается один раз): '+password)
     elif args.command=='create-demo':
         file=args.credentials_file
         if file.exists(): parser.error('Тестовые учётки уже созданы; см. .local-test-credentials')

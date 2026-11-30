@@ -8,6 +8,7 @@ _private/
 **/__pycache__/
 **/.pytest_cache/
 .env
+.env.tmp.*
 **/.env
 **/.local-test-credentials
 *.sqlite*

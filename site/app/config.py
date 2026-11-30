@@ -11,3 +11,4 @@ COOKIE_SECURE = os.getenv('COOKIE_SECURE', 'false').lower() == 'true'
 AI_DAILY_LIMIT = int(os.getenv('AI_DAILY_LIMIT', '40'))
 OPENAI_MODEL = os.getenv('OPENAI_MODEL', 'gpt-6.1-terra')
 MAX_UPLOAD = 8 * 1024 * 1024
+MAX_BODY = 100_000_000  # Caddy: 100MB; 10 × 8 MiB plus multipart overhead.

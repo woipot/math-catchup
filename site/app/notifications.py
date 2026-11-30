@@ -6,14 +6,16 @@ from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
 from .config import TIMEZONE
 from .content import catalog, lookup
-from .db import Outbox, Schedule, DayLog, Warmup, Attempt, Photo, PaperMark, Chat
+from .db import Outbox, Schedule, DayLog, Warmup, Attempt, Photo, PaperMark, Chat, User
 
 
-def enqueue(db, key, body, student=False):
-    names=['TELEGRAM_TUTOR_CHAT_ID']+(['TELEGRAM_STUDENT_CHAT_ID'] if student else [])
-    for chat in {os.getenv(name,'').strip() for name in names} - {''}:
-        db.execute(insert(Outbox).values(event_key=key,chat_id=chat,body=body[:4000])
-                   .on_conflict_do_nothing(index_elements=['event_key','chat_id']))
+def enqueue(db, key, body, audience='tutor'):
+    # Resolve actual chat IDs in the bot, whose .env can change independently
+    # of site. Keep a durable role row to deduplicate repeated site events.
+    if audience not in ('tutor', 'student'): raise ValueError('Неизвестная роль')
+    db.execute(insert(Outbox).values(event_key=key,chat_id='role:'+audience,
+               audience=audience,body=body[:4000])
+               .on_conflict_do_nothing(index_elements=['event_key','chat_id']))
 
 
 def link(uid, day_id=''):
@@ -41,7 +43,7 @@ def warmup_notice(db, uid, day, selected=None):
         for out in db.scalars(select(Outbox).where(Outbox.event_key==key,Outbox.sent.is_(None),Outbox.attempts==0)):
             out.body=body
     enqueue(db,key,body)
-    if selected and db.scalar(select(Outbox.id).where(Outbox.event_key==key,(Outbox.sent.is_not(None) | (Outbox.attempts>0)))): enqueue(db,f'mode:{uid}:{day.id}:{selected}',f'{label(day)} · режим: {mode(selected)}\n'+link(uid,day.id))
+    if selected and db.scalar(select(Outbox.id).where(Outbox.event_key==key,~Outbox.chat_id.startswith('role:'),(Outbox.sent.is_not(None) | (Outbox.attempts>0)))): enqueue(db,f'mode:{uid}:{day.id}:{selected}',f'{label(day)} · режим: {mode(selected)}\n'+link(uid,day.id))
 
 
 def accuracy(attempts):
@@ -111,13 +113,33 @@ def schedule_notifications(db, current=None):
             if d and not log:
                 key=f'reminder:{s.user_id}:{s.day_id}:{date}'
                 enqueue(db,key,f'⏰ Сегодня {label(d)} ещё не начат\n'+link(s.user_id,s.day_id))
-                chat=os.getenv('TELEGRAM_STUDENT_CHAT_ID','').strip()
-                if chat:
-                    url=os.getenv('PUBLIC_URL','http://localhost:8410').rstrip('/')+'/day/'+s.day_id
-                    db.execute(insert(Outbox).values(event_key=key,chat_id=chat,body=f'⏰ Сегодня {label(d)} ещё не начат\n'+url).on_conflict_do_nothing(index_elements=['event_key','chat_id']))
+                url=os.getenv('PUBLIC_URL','http://localhost:8410').rstrip('/')+'/day/'+s.day_id
+                enqueue(db,key,f'⏰ Сегодня {label(d)} ещё не начат\n'+url,audience='student')
     weekday, clock=os.getenv('NOTIFY_WEEKLY','sun 19:00').split()
     if current.weekday()==['mon','tue','wed','thu','fri','sat','sun'].index(weekday.lower()) and current.strftime('%H:%M')>=clock:
         start=date-timedelta(days=current.weekday())
         users=set(db.scalars(select(Schedule.user_id)))
         for uid in users:
             enqueue(db,f'weekly:{uid}:{start}',weekly_text(db,uid,start,date))
+
+
+def status_text(db, current=None):
+    date=(current or datetime.now(TIMEZONE)).astimezone(TIMEZONE).date().isoformat()
+    lines=[f'Сегодня, {date}']
+    for pupil in db.scalars(select(User).where(User.role=='student').order_by(User.id)):
+        planned=list(db.scalars(select(Schedule).where(Schedule.user_id==pupil.id,
+                           Schedule.date==date,Schedule.access!='closed')))
+        if not planned:
+            lines.append(f'{pupil.name}: день не назначен')
+        for schedule in planned:
+            day=catalog().get(schedule.day_id)
+            if not day: continue
+            log=db.scalar(select(DayLog).where(DayLog.user_id==pupil.id,DayLog.day_id==day.id))
+            state='сдан' if log and log.submitted else 'начат' if log else 'не начат'
+            runs=rows(db,Warmup,pupil.id,day.id)
+            tasks=[t for t in day.tasks if t.warmup]
+            warmup=('пропущена' if log and log.warmup_skipped else
+                    'завершена' if tasks and all(any(r.task_id==t.id and r.finished for r in runs) for t in tasks) else
+                    'начата' if runs else 'не начата' if tasks else 'нет')
+            lines.append(f'{pupil.name} · {label(day)}: {state}; разминка: {warmup}; режим: {mode(log.mode if log else None)}')
+    return '\n'.join(lines)[:4000]

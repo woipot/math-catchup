@@ -12,20 +12,19 @@ x-app: &app
 services:
   site:
     <<: *app
-    ports: ['${BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-8410}:8000']
+    ports: ['${APP_BIND:-127.0.0.1}:${APP_PORT:-8410}:8000']
     environment:
       DATA_DIR: /data
       CONTENT_ROOT: /content
       TZ: ${TZ:-Europe/Moscow}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_MODEL: ${AI_MODEL:-gpt-6.1-terra}
       AI_MODEL: ${AI_MODEL:-gpt-6.1-terra}
       AI_PROVIDER: ${AI_PROVIDER:-codex}
       AI_URL: http://ai:8001
       AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-40}
-      TELEGRAM_TUTOR_CHAT_ID: ${TELEGRAM_TUTOR_CHAT_ID:-}
-      TELEGRAM_STUDENT_CHAT_ID: ${TELEGRAM_STUDENT_CHAT_ID:-}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8410}
     volumes:
       - ${DATA_PATH:-./.data}:/data
@@ -42,8 +41,7 @@ services:
       CONTENT_ROOT: /content
       TZ: ${TZ:-Europe/Moscow}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
-      TELEGRAM_TUTOR_CHAT_ID: ${TELEGRAM_TUTOR_CHAT_ID:-}
-      TELEGRAM_STUDENT_CHAT_ID: ${TELEGRAM_STUDENT_CHAT_ID:-}
+      TELEGRAM_ALLOWED_CHATS: ${TELEGRAM_ALLOWED_CHATS:-}
       NOTIFY_REMINDER_TIME: ${NOTIFY_REMINDER_TIME:-20:00}
       NOTIFY_WEEKLY: ${NOTIFY_WEEKLY:-sun 19:00}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8410}

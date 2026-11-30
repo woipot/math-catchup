@@ -3,16 +3,15 @@ from unittest.mock import Mock
 import pytest
 from sqlalchemy import select
 from app import notifications as n
-from app.bot import deliver, process_updates, Telegram, DeliveryError
+from app.bot import deliver, process_updates, Telegram, DeliveryError, expand_notifications
 from app.content import catalog
 from app.db import Session, Outbox, BotState, Schedule, DayLog, Warmup, Attempt, Photo, Chat
 from .conftest import login_as
 
 @pytest.fixture
 def chats(monkeypatch):
-    monkeypatch.setenv('TELEGRAM_TUTOR_CHAT_ID','123')
-    monkeypatch.setenv('TELEGRAM_STUDENT_CHAT_ID','456')
-    monkeypatch.setenv('PUBLIC_URL','https://math.example')
+    monkeypatch.setenv('TELEGRAM_ALLOWED_CHATS','tutor:123,student:456')
+    monkeypatch.setenv('PUBLIC_URL','https://преподавание.я-точно-не-в.рф')
     monkeypatch.setenv('NOTIFY_REMINDER_TIME','20:00')
     monkeypatch.setenv('NOTIFY_WEEKLY','sun 19:00')
 
@@ -35,7 +34,7 @@ def test_retry_then_send_once(client,chats):
     assert not deliver(transport,current+timedelta(days=2))
     assert transport.send.call_count==2
     with Session() as db:
-        row=db.scalar(select(Outbox));assert row.sent and row.telegram_message_id==42 and row.attempts==2
+        row=db.scalar(select(Outbox).where(Outbox.chat_id=='123'));assert row.sent and row.telegram_message_id==42 and row.attempts==2
 
 def test_start_allowlist_offset_and_duplicate_updates(client,chats):
     updates=[{'update_id':4,'message':{'chat':{'id':123},'text':'/start'}},
@@ -66,8 +65,8 @@ def test_reminder_local_timezone_started_closed_and_dedup(client,chats):
     with Session.begin() as db: n.schedule_notifications(db,after);n.schedule_notifications(db,after)
     with Session() as db:
         rows=list(db.scalars(select(Outbox)));assert len(rows)==2
-        assert {r.chat_id for r in rows}=={'123','456'}
-        assert next(r for r in rows if r.chat_id=='456').body.endswith('/day/'+days[0])
+        assert {r.chat_id for r in rows}=={'role:tutor','role:student'}
+        assert next(r for r in rows if r.chat_id=='role:student').body.endswith('/day/'+days[0])
 
 def test_submission_has_assessment_site_accuracy_and_hint_levels(client,chats):
     day=next(iter(catalog().values()));task=day.tasks[0]
@@ -184,8 +183,9 @@ def test_mode_is_announced_if_warmup_is_already_in_flight(client,chats):
         for t in day.tasks:
             if t.warmup: db.add(Warmup(user_id=2,day_id=day.id,task_id=t.id,finished='now',seconds=10,errors=0))
         db.flush();n.warmup_notice(db,2,day)
-        row=db.scalar(select(Outbox));row.attempts=1;db.flush()
+        expand_notifications(db,datetime.now(timezone.utc))
+        row=db.scalar(select(Outbox).where(Outbox.chat_id=='123'));row.attempts=1;db.flush()
         n.warmup_notice(db,2,day,'paper')
     with Session() as db:
         messages=list(db.scalars(select(Outbox)))
-        assert len(messages)==2 and any('режим: бумага' in m.body for m in messages)
+        assert len(messages)==3 and any(m.event_key.startswith('mode:') and 'режим: бумага' in m.body for m in messages)

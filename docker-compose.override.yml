@@ -1,5 +1,4 @@
-# Local Mac defaults; server: docker compose -f docker-compose.yml up -d --build
+# Defaults are in .env.example; HTTPS settings must survive the local override.
 services:
   site:
-    environment:
-      COOKIE_SECURE: 'false'
+    environment: {}

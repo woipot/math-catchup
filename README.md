@@ -37,6 +37,7 @@ docker compose up -d --build
 
 ```sh
 docker compose exec site python -m app.cli create-tutor
+docker compose exec site python -m app.cli create-student --login <логин> --name "<Имя>"
 ```
 
 Для отдельной демонстрационной установки вместо этого:
@@ -97,12 +98,28 @@ Node-зависимости устанавливаются локально в `
 Тесты бота проверяют тексты, транзакционную очередь, повторы, allowlist,
 расписание с подменой времени; реальных запросов в Telegram нет.
 
+Проверка HTTPS через временный Caddy (`tls internal`), входа, Secure-cookie,
+фото 8 МиБ/пакета из 10 фото и доверия к прокси:
+
+```sh
+./scripts/check-proxy.sh
+python3 scripts/test-set-secret.py
+```
+
+Используются отдельные контейнеры, сеть и том, которые удаляются после проверки.
+Рабочая `.env` и данные сайта в эти тесты не подключаются.
+
 ## Развёртывание и лицензии
 
 [Отчёт локальной приёмки](REPORT.md) содержит результаты тестов и ответы ИИ.
+[Дополнение dc-bridge](deploy/REPORT-dc-bridge.md) — HTTPS-прокси, лимиты фото,
+доверенные чаты и результаты локальной проверки Caddy.
 
 [DEPLOY.md](DEPLOY.md) описывает RAID `/data/math-site`, uid 10001,
 перенос старого тома, резервные копии, HTTPS, Telegram и вход Codex.
+Внешний HTTPS принимает Caddy на dc-bridge, далее — WireGuard до antonesa.
+ID чата бот показывает по `/help`; доверенные роли задаются в
+`TELEGRAM_ALLOWED_CHATS`. Секреты вводятся через `scripts/set-secret.sh`.
 Публикация и выполнение серверных команд остаются за координатором.
 
 Код — [MIT](LICENSE). Учебные материалы — [CC BY-NC 4.0](LICENSE-content).

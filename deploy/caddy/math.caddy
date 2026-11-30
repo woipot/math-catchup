@@ -1,0 +1,16 @@
+# На dc-bridge: добавьте этот блок в /etc/caddy/Caddyfile (сохраните другие сайты).
+# Замените {$ANTONESA_WG_IP} реальным WG-адресом antonesa, например 10.88.0.X.
+# Либо задайте ANTONESA_WG_IP в окружении systemd-службы caddy И при validate.
+# Переменная из .env проекта на antonesa сюда автоматически не передаётся.
+# caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+# systemctl reload caddy
+xn--80aafgeeu3beibk.xn------hddn0cbfb1b6c6e.xn--p1ai {
+	encode zstd gzip
+	request_body {
+		max_size 100MB
+	}
+	reverse_proxy {$ANTONESA_WG_IP}:8410 {
+		header_up X-Forwarded-For {client_ip}
+		lb_try_duration 5s
+	}
+}

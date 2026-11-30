@@ -1,6 +1,7 @@
 import logging
 import sqlite3
 import threading
+import tempfile
 from datetime import datetime
 from pathlib import Path
 from .config import DATA, TIMEZONE
@@ -8,10 +9,13 @@ from .config import DATA, TIMEZONE
 def backup():
     folder=DATA/'backups'; folder.mkdir(exist_ok=True)
     target=folder/('math-'+datetime.now(TIMEZONE).strftime('%Y-%m-%d')+'.sqlite3')
-    temp=target.with_suffix('.tmp')
-    with sqlite3.connect(DATA/'math.sqlite3') as source, sqlite3.connect(temp) as dest: source.backup(dest)
-    temp.replace(target)
-    for old in sorted(folder.glob('math-*.sqlite3'))[:-30]: old.unlink()
+    # Startup's daily worker and an explicit CLI backup can overlap. Each
+    # writer needs its own SQLite staging file before the atomic replacement.
+    with tempfile.TemporaryDirectory(dir=folder,prefix='.backup-') as staging:
+        temp=Path(staging)/'snapshot.sqlite3'
+        with sqlite3.connect(DATA/'math.sqlite3') as source, sqlite3.connect(temp) as dest: source.backup(dest)
+        temp.replace(target)
+    for old in sorted(folder.glob('math-*.sqlite3'))[:-30]: old.unlink(missing_ok=True)
     return target
 
 def restore(path):

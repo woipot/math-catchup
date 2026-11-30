@@ -93,7 +93,7 @@ def warmup_state(db,uid,day,log):
     ready=bool(log.submitted or log.warmup_skipped) or all(t.id in runs and runs[t.id].finished for t in tasks)
     return tasks,runs,ready
 
-@app.get('/health')
+@app.api_route('/health',methods=['GET','HEAD'])
 def health(db=Depends(db_session,scope="function")):
     db.execute(text('SELECT 1'))
     return {'status':'ok'}
@@ -114,6 +114,8 @@ def login_page(request:Request):
 @app.post('/login',dependencies=[Depends(csrf)])
 async def login(request:Request,db=Depends(db_session,scope="function")):
     form=await request.form(); login=str(form.get('login','')).strip()[:80]; password=str(form.get('password',''))[:201]
+    # Uvicorn resolves X-Forwarded-For only for FORWARDED_ALLOW_IPS peers.
+    # Never read a forwarded header directly here (also used by access logs).
     address=request.client.host if request.client else 'local'
     lock(db)
     cutoff=(datetime.now(timezone.utc)-timedelta(minutes=15)).isoformat()
@@ -526,13 +528,27 @@ class BodyLimit:
         length=dict(scope['headers']).get(b'content-length',b'0')
         try: size=int(length)
         except ValueError: size=0
-        if size>26*1024*1024:
-            return await JSONResponse({'detail':'Загрузка больше 26 МБ'},status_code=413)(scope,receive,send)
-        consumed=0
+        if size>config.MAX_BODY:
+            return await JSONResponse({'detail':'Загрузка больше 100 МБ'},status_code=413)(scope,receive,send)
+        consumed=0; exceeded=False; started=False
         async def limited():
-            nonlocal consumed
+            nonlocal consumed,exceeded
             message=await receive(); consumed+=len(message.get('body',b''))
-            if consumed>26*1024*1024: raise HTTPException(413,'Загрузка больше 26 МБ')
+            if consumed>config.MAX_BODY:
+                exceeded=True
+                raise HTTPException(413,'Загрузка больше 100 МБ')
             return message
-        return await self.app(scope,limited,send)
+        async def guarded_send(message):
+            nonlocal started
+            # A parser/middleware may wrap the receive exception as 400/500.
+            # The body boundary owns this rejection and must return 413.
+            if exceeded: return
+            if message['type']=='http.response.start': started=True
+            await send(message)
+        try:
+            await self.app(scope,limited,guarded_send)
+        except Exception:
+            if not exceeded or started: raise
+        if exceeded:
+            await JSONResponse({'detail':'Загрузка больше 100 МБ'},status_code=413)(scope,receive,send)
 app.add_middleware(BodyLimit)
