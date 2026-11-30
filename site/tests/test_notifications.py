@@ -47,7 +47,7 @@ def test_start_allowlist_offset_and_duplicate_updates(client,chats):
 
 def test_telegram_mock(monkeypatch):
     post=Mock(return_value=Mock(json=lambda:{'ok':True,'result':{'message_id':7}}))
-    monkeypatch.setattr('app.bot.httpx.post',post)
+    monkeypatch.setattr('app.bot.httpx.Client',Mock(return_value=Mock(post=post)))
     assert Telegram('mock').send('123','текст')==7
     assert post.call_args.kwargs['json']['text']=='текст'
 
@@ -123,7 +123,7 @@ def test_submit_route_queues_only_when_assessment_valid(client,chats):
 def test_no_token_worker_does_not_touch_telegram(monkeypatch):
     from app import bot
     monkeypatch.delenv('TELEGRAM_BOT_TOKEN',raising=False)
-    network=Mock();monkeypatch.setattr(bot.httpx,'post',network)
+    network=Mock();monkeypatch.setattr(bot.httpx,'Client',network)
     monkeypatch.setattr(bot.time,'sleep',Mock(side_effect=KeyboardInterrupt))
     with pytest.raises(KeyboardInterrupt): bot.main()
     network.assert_not_called()

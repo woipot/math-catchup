@@ -1,0 +1,16 @@
+# Opt in with COMPOSE_FILE; the proxy and its network are managed externally.
+services:
+  bot:
+    environment:
+      UPSTREAM_PROXY: ${UPSTREAM_PROXY:-}
+      NO_PROXY: localhost,127.0.0.1,::1,site,ai,ai-egress
+    networks: [default, egress]
+  ai-egress:
+    environment:
+      UPSTREAM_PROXY: ${UPSTREAM_PROXY:-}
+      NO_PROXY: localhost,127.0.0.1,::1,site,ai,ai-egress
+    networks: [ai-out, default, egress]
+networks:
+  egress:
+    external: true
+    name: ${EGRESS_NETWORK:?Set EGRESS_NETWORK to the external proxy network}

@@ -121,10 +121,10 @@ chmod 700 /data/math-codex-login
 Для команды login каталог явно монтируется с записью; обычный сервис использует ro:
 
 ```sh
-docker compose -f docker-compose.yml up -d ai-egress
-docker compose -f docker-compose.yml run --rm --no-deps \
+docker compose up -d ai-egress
+docker compose run --rm --no-deps \
   -v /data/math-codex-login:/login:rw ai codex login --device-auth
-docker compose -f docker-compose.yml up -d ai
+docker compose up -d ai
 ```
 
 Codex покажет адрес и код устройства: пользователь завершает вход в своём браузере.
@@ -156,6 +156,57 @@ Read-only логин не обновляет исходный auth при обн
 `AI_PROVIDER=openai` сохраняет Responses API; `OPENAI_API_KEY` передаётся только сайту.
 `AI_PROVIDER=off` полностью отключает запросы ИИ. Лимит сообщений задаётся
 `AI_DAILY_LIMIT`, уровни 1–4 сохраняются в chats.hint_level и видны в сводке дня.
+
+## Сервер без прямого доступа к Telegram/OpenAI
+
+Если Telegram недоступен напрямую или OpenAI блокирует регион сервера,
+используйте существующий HTTP(S)-прокси во внешней Docker-сети. Сеть и прокси
+создаёт и обслуживает администратор отдельно; Compose их не создаёт и не удаляет.
+Прокси должен разрешать CONNECT к нужным адресам на порту 443. Сеть может быть
+`internal: true`: сам upstream при этом должен иметь рабочий маршрут наружу.
+
+Для адреса `http://egress:3128` и сети `vpn-egress` добавьте в `.env` точные строки
+(в другой установке замените адрес и имя сети):
+
+```dotenv
+UPSTREAM_PROXY=http://egress:3128
+EGRESS_NETWORK=vpn-egress
+COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.egress.yml
+```
+
+Имя `egress` должно разрешаться внутри указанной сети. Затем выполните:
+
+```sh
+docker network inspect --format '{{.Name}} internal={{.Internal}}' vpn-egress
+docker compose up -d --build
+docker compose exec -T bot python -c 'import os; from app.bot import Telegram; Telegram(os.environ["TELEGRAM_BOT_TOKEN"]).call("getMe"); print("Telegram getMe: OK")'
+docker compose exec -T ai codex login status
+```
+
+Проверка `getMe` использует клиент самого бота и выводит только результат,
+без токена, URL запроса и тела ответа. При ошибке выводится исключение
+`DeliveryError` без сетевых подробностей. Для проверки ИИ задайте вопрос
+в открытом задании ученика и проверьте CONNECT в журнале upstream-прокси.
+Если нужен вход Codex, используйте команды из раздела 5 с обычным
+`docker compose`: явный `-f docker-compose.yml` отключает надстройку из `.env`.
+
+Маршруты: `bot → upstream → Telegram` и
+`ai → ai-egress → upstream → OpenAI/ChatGPT/auth`.
+Бот явно передаёт `UPSTREAM_PROXY` в `httpx.Client`, сохраняет прежние таймауты
+и повторы; локальные `localhost`, loopback, `site`, `ai`, `ai-egress` обходят
+прокси. Эти же адреса перечислены в `NO_PROXY` надстройки.
+`ai-egress` сначала проверяет точный allowlist и порт 443, затем выполняет
+CONNECT к upstream (для `https://` — с проверкой его TLS-сертификата).
+При отказе upstream прямого обходного подключения нет. `ai` получает только
+прежний прокси `ai-egress`, остаётся в двух внутренних сетях и не подключается
+к внешней сети upstream. Порты прокси не публикуются.
+
+После успешной проверки локальный серверный `compose.server.yml` можно удалить:
+его подключения заменяет надстройка из репозитория. Локально на Mac оставьте
+`UPSTREAM_PROXY=` и `EGRESS_NETWORK=` пустыми, удалите строку `COMPOSE_FILE`
+и выполните `docker compose up -d`: вернётся обычный прямой выход.
+При пустом `UPSTREAM_PROXY` оба клиента работают напрямую; надстройка нужна
+только для подключения к внешней сети.
 
 ## 6. Telegram: /help и доверенные чаты
 

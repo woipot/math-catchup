@@ -13,11 +13,17 @@ class DeliveryError(Exception):
     def __init__(self, retry_after=0): self.retry_after=retry_after
 
 class Telegram:
-    def __init__(self, token): self.base='https://api.telegram.org/bot'+token+'/'
+    def __init__(self, token):
+        self.base='https://api.telegram.org/bot'+token+'/'
+        # An explicit proxy overrides HTTPX's environment routing. Keep local
+        # addresses direct even when the upstream cannot reach our Docker DNS.
+        local=('localhost','127.0.0.1','[::1]','site','ai','ai-egress')
+        self.client=httpx.Client(proxy=os.getenv('UPSTREAM_PROXY') or None,trust_env=False,
+                                 mounts={f'all://{host}':httpx.HTTPTransport() for host in local})
     def call(self, method, **data):
         # Never log response bodies, URLs, tokens or HTTP exception strings.
         try:
-            response=httpx.post(self.base+method,json=data,timeout=30 if method=='getUpdates' else 10)
+            response=self.client.post(self.base+method,json=data,timeout=30 if method=='getUpdates' else 10)
             payload=response.json()
             if not payload.get('ok'): raise DeliveryError(payload.get('parameters',{}).get('retry_after',0))
             return payload['result']

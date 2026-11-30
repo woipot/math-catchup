@@ -87,6 +87,7 @@ docker compose run --rm pdf diagnostics
 docker compose exec -T site python -m app.cli check-content
 docker compose run --rm --no-deps site python -m pytest -q -p no:cacheprovider
 docker compose run --rm --entrypoint python pdf -m pytest -q -p no:cacheprovider _src/december
+python3 -m unittest discover -s docker/ai -p 'test_*.py' -v
 ./site/scripts/local-qa.sh
 ```
 
@@ -97,6 +98,9 @@ docker compose run --rm --entrypoint python pdf -m pytest -q -p no:cacheprovider
 Node-зависимости устанавливаются локально в `site/node_modules`.
 Тесты бота проверяют тексты, транзакционную очередь, повторы, allowlist,
 расписание с подменой времени; реальных запросов в Telegram нет.
+Тесты `ai-egress` поднимают фиктивный upstream на loopback, проверяют allowlist,
+CONNECT, передачу байтов и отказ без прямого обхода. Для серверов с ограниченным
+выходом см. раздел «Сервер без прямого доступа к Telegram/OpenAI» в [DEPLOY.md](DEPLOY.md).
 
 Проверка HTTPS через временный Caddy (`tls internal`), входа, Secure-cookie,
 фото 8 МиБ/пакета из 10 фото и доверия к прокси:
