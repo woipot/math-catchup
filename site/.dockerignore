@@ -1,0 +1,11 @@
+.git
+.env
+.venv
+.data
+.local-test-credentials
+node_modules
+qa
+**/__pycache__
+.pytest_cache
+backups-export
+*.tgz

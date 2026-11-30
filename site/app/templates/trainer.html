@@ -1,0 +1,8 @@
+{% extends 'base.html' %}{% from 'lesson_macros.html' import pdf_button with context %}{% block content %}
+<a class="back-link" href="/day/{{ day.id }}?step=warmup">К уроку</a>
+<div class="lesson-download">{{ pdf_button('Скачать занятие дня (PDF)') }}</div>
+<div class="page-top"><span class="eyebrow">РАЗМИНКА · {{ day.title }}</span><span class="timer" id="timer">00:00</span></div>
+<h1>{{ 'Таблица умножения 2–9' if task.table else 'Разогреем устный счёт' }}</h1>
+{% include 'trainer_body.html' %}
+{{ pdf_button('Скачать печатную версию занятия (PDF)') }}
+{% endblock %}

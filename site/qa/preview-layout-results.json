@@ -1,0 +1,322 @@
+[
+  {
+    "name": "login",
+    "width": 390,
+    "file": "preview-login-390.png",
+    "scroll": 390,
+    "blocks": 0
+  },
+  {
+    "name": "today",
+    "width": 390,
+    "file": "preview-today-390.png",
+    "scroll": 390,
+    "blocks": 0
+  },
+  {
+    "name": "day",
+    "width": 390,
+    "file": "preview-day-390.png",
+    "scroll": 390,
+    "step": "warmup",
+    "blocks": 0
+  },
+  {
+    "name": "mode",
+    "width": 390,
+    "file": "preview-mode-390.png",
+    "scroll": 390,
+    "step": "mode",
+    "blocks": 0
+  },
+  {
+    "name": "pdf-pending",
+    "width": 390,
+    "file": "preview-pdf-pending-390.png",
+    "scroll": 390,
+    "step": "mode",
+    "blocks": 0
+  },
+  {
+    "name": "paper",
+    "width": 390,
+    "file": "preview-paper-390.png",
+    "scroll": 390,
+    "step": "lesson",
+    "blocks": 0
+  },
+  {
+    "name": "paper-photos",
+    "width": 390,
+    "file": "preview-paper-photos-390.png",
+    "scroll": 390,
+    "step": "lesson",
+    "blocks": 0
+  },
+  {
+    "name": "site-new",
+    "width": 390,
+    "file": "preview-site-new-390.png",
+    "scroll": 390,
+    "step": "lesson",
+    "blocks": 1
+  },
+  {
+    "name": "site-practice",
+    "width": 390,
+    "file": "preview-site-practice-390.png",
+    "scroll": 390,
+    "step": "lesson",
+    "blocks": 1
+  },
+  {
+    "name": "site-repeat",
+    "width": 390,
+    "file": "preview-site-repeat-390.png",
+    "scroll": 390,
+    "step": "lesson",
+    "blocks": 1
+  },
+  {
+    "name": "submit-site",
+    "width": 390,
+    "file": "preview-submit-site-390.png",
+    "scroll": 390,
+    "step": "submit",
+    "blocks": 0
+  },
+  {
+    "name": "submit-paper-missing",
+    "width": 390,
+    "file": "preview-submit-paper-missing-390.png",
+    "scroll": 390,
+    "step": "submit",
+    "blocks": 0
+  },
+  {
+    "name": "submit-paper",
+    "width": 390,
+    "file": "preview-submit-paper-390.png",
+    "scroll": 390,
+    "step": "submit",
+    "blocks": 0
+  },
+  {
+    "name": "paper-feedback",
+    "width": 390,
+    "file": "preview-paper-feedback-390.png",
+    "scroll": 390,
+    "step": "submit",
+    "blocks": 0
+  },
+  {
+    "name": "written",
+    "width": 390,
+    "file": "preview-written-390.png",
+    "scroll": 390,
+    "step": "lesson",
+    "blocks": 1
+  },
+  {
+    "name": "trainer",
+    "width": 390,
+    "file": "preview-trainer-390.png",
+    "scroll": 390,
+    "blocks": 0
+  },
+  {
+    "name": "tutor",
+    "width": 390,
+    "file": "preview-tutor-390.png",
+    "scroll": 390,
+    "blocks": 0
+  },
+  {
+    "name": "pupil",
+    "width": 390,
+    "file": "preview-pupil-390.png",
+    "scroll": 390,
+    "blocks": 0
+  },
+  {
+    "name": "pupil-day",
+    "width": 390,
+    "file": "preview-pupil-day-390.png",
+    "scroll": 390,
+    "blocks": 0
+  },
+  {
+    "name": "reviews",
+    "width": 390,
+    "file": "preview-reviews-390.png",
+    "scroll": 390,
+    "blocks": 0
+  },
+  {
+    "name": "help",
+    "width": 390,
+    "file": "preview-help-390.png",
+    "scroll": 390,
+    "blocks": 0
+  },
+  {
+    "name": "login",
+    "width": 1280,
+    "file": "preview-login-1280.png",
+    "scroll": 1280,
+    "blocks": 0
+  },
+  {
+    "name": "today",
+    "width": 1280,
+    "file": "preview-today-1280.png",
+    "scroll": 1280,
+    "blocks": 0
+  },
+  {
+    "name": "day",
+    "width": 1280,
+    "file": "preview-day-1280.png",
+    "scroll": 1280,
+    "step": "warmup",
+    "blocks": 0
+  },
+  {
+    "name": "mode",
+    "width": 1280,
+    "file": "preview-mode-1280.png",
+    "scroll": 1280,
+    "step": "mode",
+    "blocks": 0
+  },
+  {
+    "name": "pdf-pending",
+    "width": 1280,
+    "file": "preview-pdf-pending-1280.png",
+    "scroll": 1280,
+    "step": "mode",
+    "blocks": 0
+  },
+  {
+    "name": "paper",
+    "width": 1280,
+    "file": "preview-paper-1280.png",
+    "scroll": 1280,
+    "step": "lesson",
+    "blocks": 0
+  },
+  {
+    "name": "paper-photos",
+    "width": 1280,
+    "file": "preview-paper-photos-1280.png",
+    "scroll": 1280,
+    "step": "lesson",
+    "blocks": 0
+  },
+  {
+    "name": "site-new",
+    "width": 1280,
+    "file": "preview-site-new-1280.png",
+    "scroll": 1280,
+    "step": "lesson",
+    "blocks": 1
+  },
+  {
+    "name": "site-practice",
+    "width": 1280,
+    "file": "preview-site-practice-1280.png",
+    "scroll": 1280,
+    "step": "lesson",
+    "blocks": 1
+  },
+  {
+    "name": "site-repeat",
+    "width": 1280,
+    "file": "preview-site-repeat-1280.png",
+    "scroll": 1280,
+    "step": "lesson",
+    "blocks": 1
+  },
+  {
+    "name": "submit-site",
+    "width": 1280,
+    "file": "preview-submit-site-1280.png",
+    "scroll": 1280,
+    "step": "submit",
+    "blocks": 0
+  },
+  {
+    "name": "submit-paper-missing",
+    "width": 1280,
+    "file": "preview-submit-paper-missing-1280.png",
+    "scroll": 1280,
+    "step": "submit",
+    "blocks": 0
+  },
+  {
+    "name": "submit-paper",
+    "width": 1280,
+    "file": "preview-submit-paper-1280.png",
+    "scroll": 1280,
+    "step": "submit",
+    "blocks": 0
+  },
+  {
+    "name": "paper-feedback",
+    "width": 1280,
+    "file": "preview-paper-feedback-1280.png",
+    "scroll": 1280,
+    "step": "submit",
+    "blocks": 0
+  },
+  {
+    "name": "written",
+    "width": 1280,
+    "file": "preview-written-1280.png",
+    "scroll": 1280,
+    "step": "lesson",
+    "blocks": 1
+  },
+  {
+    "name": "trainer",
+    "width": 1280,
+    "file": "preview-trainer-1280.png",
+    "scroll": 1280,
+    "blocks": 0
+  },
+  {
+    "name": "tutor",
+    "width": 1280,
+    "file": "preview-tutor-1280.png",
+    "scroll": 1280,
+    "blocks": 0
+  },
+  {
+    "name": "pupil",
+    "width": 1280,
+    "file": "preview-pupil-1280.png",
+    "scroll": 1280,
+    "blocks": 0
+  },
+  {
+    "name": "pupil-day",
+    "width": 1280,
+    "file": "preview-pupil-day-1280.png",
+    "scroll": 1280,
+    "blocks": 0
+  },
+  {
+    "name": "reviews",
+    "width": 1280,
+    "file": "preview-reviews-1280.png",
+    "scroll": 1280,
+    "blocks": 0
+  },
+  {
+    "name": "help",
+    "width": 1280,
+    "file": "preview-help-1280.png",
+    "scroll": 1280,
+    "blocks": 0
+  }
+]
