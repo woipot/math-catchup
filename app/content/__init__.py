@@ -143,8 +143,9 @@ def numeric_key(answer):
 def make_item(task_id,label,q,a,intro,topic):
     item=Item(task_id+'-i'+(label or '1'),label,q,key=a,topic=topic,written=any(v in q for v in ('СТОЛБИК','УГОЛОК')))
     context=intro+' '+q
-    if re.search(r'Делится ли',q,re.I) and not re.search(r'Объясни',q,re.I):
-        n=int(normalize(re.search(r'(\d[\d \u00a0]*)(?=\s+на)',q)[1]))
+    dividend=re.search(r'(\d[\d \u00a0]*)(?=\s+на)',q)
+    if dividend and re.search(r'Делится ли',q,re.I) and not re.search(r'Объясни',q,re.I):
+        n=int(normalize(dividend[1]))
         divisors=list(map(int,re.findall(r'на (\d+)',q)))
         item.kind='signs'; item.fields=[f'На {d}?' for d in divisors]
         item.choices={name:['да','нет'] for name in item.fields}
@@ -255,6 +256,13 @@ def compile_day(month,week,day,when,source):
         if blocks: sections.append({'title':s.title,'blocks':blocks})
     return Lesson(dayid,month,week,day.number,day.title,when.isoformat(),sections,day.tutor,source)
 
+def holiday_date(label,month,fallback):
+    names=('января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря')
+    match=re.fullmatch(r'(\d{1,2})\s+('+'|'.join(names)+r')(?:\s+(\d{4}))?',label.strip())
+    if not match: return fallback
+    year,source_month=map(int,month.split('-')); number=names.index(match[2])+1
+    return date(int(match[3]) if match[3] else year+int(number<source_month),number,int(match[1]))
+
 @lru_cache(maxsize=1)
 def catalog():
     lessons={}; sources=[]
@@ -275,7 +283,7 @@ def catalog():
                 day.title='Каникулы · '+day.title
                 for section in day.sections:
                     section.title='Разминка и повторение ≈ 15 мин'
-                lesson=compile_day(month,5,day,hstart+timedelta(days=offset),str(path))
+                lesson=compile_day(month,5,day,holiday_date(day.date_label,month,hstart+timedelta(days=offset)),str(path))
                 lessons[lesson.id]=lesson
     if not lessons: raise RuntimeError('Нет файлов *_содержание.md в CONTENT_ROOT')
     return lessons

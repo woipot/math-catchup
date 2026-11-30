@@ -7,14 +7,28 @@ from PIL import Image
 from sqlalchemy import select
 from app.db import Session,Attempt,Review,Warmup,DayLog,Photo,User,Schedule,Chat
 from app.content import lookup
+from app.lesson import lesson_sections
 from app.services import item_state,advance_review,queue_error,today
 from app.ai import task_context
 from .conftest import login_as,csrf_of
 
 DAY='2026-12-w1-d1'
-ITEM=DAY+'-t6-iа'
+ITEM=next(i.id for t in lookup()[0][DAY].tasks if not t.warmup for i in t.items if i.expected==['8'])
+MANUAL=next(i.id for t in lookup()[0][DAY].tasks if not t.warmup for i in t.items if i.kind=='manual')
+WORK=lookup()[2][ITEM][1].id
 
-def post(client,token,path,values): return client.post(path,json={'values':values},headers={'X-CSRF-Token':token})
+def post(client,token,path,values):
+    entry=lookup()[2].get(path.removeprefix('/api/item/')) if path.startswith('/api/item/') else None
+    if entry and not entry[1].warmup:
+        # API tests enter the same explicit skip + site choice as the UI.
+        client.post('/day/'+entry[0].id+'/skip-warmup',data={'csrf':token})
+        client.post('/day/'+entry[0].id+'/mode',data={'csrf':token,'mode':'site'})
+    return client.post(path,json={'values':values},headers={'X-CSRF-Token':token})
+
+def item_page(client,item_id):
+    day,task,_=lookup()[2][item_id]
+    block=next(n for n,s in enumerate(lesson_sections(day)) if any(b.get('task',{}).get('id')==task.id for b in s['blocks']))
+    return client.get(f'/day/{day.id}?step=lesson&block={block}').text
 
 def test_student_cannot_enter_tutor_cabinet(client):
     login_as(client)
@@ -38,10 +52,10 @@ def test_answers_do_not_leak_until_two_failures(client):
         assert item.key not in html and '"expected"' not in html and '"key"' not in html
         a=post(client,token,'/api/item/'+ITEM,['0']);assert a.status_code==200
         assert a.json()['count']==1 and not a.json()['done'] and 'solution' not in a.json()
-        assert item.key not in client.get('/day/'+DAY).text
+        assert item.key not in item_page(client,ITEM)
         a=post(client,token,'/api/item/'+ITEM,['1']);assert a.status_code==200
         assert a.json()['solution']==item.key and a.json()['done']
-        assert item.key in client.get('/day/'+DAY).text
+        assert item.key in item_page(client,ITEM)
         assert post(client,token,'/api/item/'+ITEM,['8']).status_code==409
         with Session() as db:
             rows=list(db.scalars(select(Attempt).where(Attempt.item_id==ITEM)))
@@ -94,11 +108,12 @@ def test_review_ownership_and_no_key_leak(client):
     client.post('/logout',data={'csrf':token});other=login_as(client,'other')
     assert post(client,other,f'/api/review/{rid}',['8']).status_code==404
 
-@pytest.mark.parametrize('item_id,solution',[
-    (ITEM,'8'),
-    ('2026-12-w2-d5-t2-iа','7 (ост. 1)'),
-    ('2026-12-w4-d1-t2-iб','на 105, в 8 раз'),
-])
+from app.answers import solution_text
+FORMAT_ITEMS=[]
+for kind in ('number','remainder'):
+    candidate=next((i for d,t,i in lookup()[2].values() if not t.warmup and i.kind==kind and i.key.endswith(';')),None)
+    if candidate: FORMAT_ITEMS.append((candidate.id,solution_text(candidate)))
+@pytest.mark.parametrize('item_id,solution',FORMAT_ITEMS)
 def test_item_and_saved_review_solution_format(client,item_id,solution):
     token=login_as(client)
     first=post(client,token,'/api/item/'+item_id,['0'])
@@ -128,7 +143,7 @@ def test_trainer_table_timer_and_first_errors(client):
 def test_photo_validation_and_ownership(client):
     token=login_as(client)
     out=io.BytesIO();Image.new('RGB',(1800,900),'white').save(out,'PNG')
-    headers={'X-CSRF-Token':token};url='/api/photo/'+DAY+'-t6'
+    headers={'X-CSRF-Token':token};url='/api/photo/'+WORK
     response=client.post(url,files=[('photos',('solution.png',out.getvalue(),'image/png'))],headers=headers)
     assert response.status_code==200,response.text
     with Session() as db: pid=db.scalar(select(Photo)).id
@@ -142,7 +157,7 @@ def test_photo_validation_and_ownership(client):
     assert client.get('/photo/'+str(pid)).status_code==200
 
 def test_manual_mark_visible_and_student_cannot_mark(client):
-    token=login_as(client);iid=DAY+'-t5-iи'
+    token=login_as(client);iid=MANUAL
     response=post(client,token,'/api/item/'+iid,['Никакое число при умножении на ноль не даёт пять.'])
     assert response.json()['correct'] is None
     with Session() as db: aid=db.scalar(select(Attempt).where(Attempt.item_id==iid)).id
@@ -151,7 +166,7 @@ def test_manual_mark_visible_and_student_cannot_mark(client):
     response=client.post('/tutor/attempt/'+str(aid),data={'csrf':token,'correct':'1','comment':'Верное объяснение, молодец.'},follow_redirects=False)
     assert response.status_code==303
     client.post('/logout',data={'csrf':token});login_as(client)
-    assert 'Верное объяснение, молодец.' in client.get('/day/'+DAY).text
+    assert 'Верное объяснение, молодец.' in item_page(client,MANUAL)
 
 def test_submit_day_and_tutor_report_csv(client):
     token=login_as(client);client.get('/day/'+DAY);post(client,token,'/api/item/'+ITEM,['8'])
@@ -173,7 +188,7 @@ def test_tutor_cannot_see_other_tutors_student(client):
     assert client.get('/tutor/student/3/day/'+DAY).status_code==404
 
 def test_ai_missing_key_and_context_without_keys(client):
-    token=login_as(client);tid=DAY+'-t6'
+    token=login_as(client);tid=WORK
     response=client.post('/api/help/'+tid,json={'message':'Не понимаю деление'},headers={'X-CSRF-Token':token})
     assert response.status_code==200 and response.json()['message']=='ИИ-помощник пока не подключён'
     with Session() as db: assert len(list(db.scalars(select(Chat))))==2
@@ -184,7 +199,7 @@ def test_ai_missing_key_and_context_without_keys(client):
 def test_ai_daily_limit(client,monkeypatch):
     from app import config
     monkeypatch.setattr(config,'AI_DAILY_LIMIT',1)
-    token=login_as(client);headers={'X-CSRF-Token':token};url='/api/help/'+DAY+'-t6'
+    token=login_as(client);headers={'X-CSRF-Token':token};url='/api/help/'+WORK
     assert client.post(url,json={'message':'Подскажи'},headers=headers).status_code==200
     assert client.post(url,json={'message':'Ещё'},headers=headers).status_code==429
 
@@ -204,7 +219,7 @@ def test_backup_and_restore(client,tmp_path,monkeypatch):
 
 def test_manual_mistake_can_be_repeated_and_reviewed(client):
     from app.db import ReviewAttempt
-    token=login_as(client);iid=DAY+'-t5-iи'
+    token=login_as(client);iid=MANUAL
     post(client,token,'/api/item/'+iid,['Пока не знаю.'])
     with Session() as db: aid=db.scalar(select(Attempt).where(Attempt.item_id==iid)).id
     client.post('/logout',data={'csrf':token});token=login_as(client,'tutor')

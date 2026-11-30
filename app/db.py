@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import create_engine, event, Column, Integer, String, Text, ForeignKey, UniqueConstraint
+from sqlalchemy import create_engine, event, Column, Integer, String, Text, ForeignKey, UniqueConstraint, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 from .config import DATA
 
@@ -49,6 +49,9 @@ class DayLog(Base):
     auto_minutes = Column(Integer)
     feeling = Column(String)
     reflection = Column(Text, default='')
+    mode = Column(String)
+    warmup_skipped = Column(String)
+    lesson_started = Column(String)
     __table_args__ = (UniqueConstraint('user_id', 'day_id'),)
 
 class Attempt(Base):
@@ -126,5 +129,26 @@ class LoginFailure(Base):
     address = Column(String, nullable=False)
     created = Column(String, default=now)
 
+class PaperMark(Base):
+    __tablename__ = 'paper_marks'
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey('users.id'), nullable=False)
+    day_id = Column(String, nullable=False)
+    task_id = Column(String, nullable=False)
+    result = Column(String, nullable=False)
+    comment = Column(Text, default='')
+    updated = Column(String, default=now, nullable=False)
+    __table_args__ = (UniqueConstraint('user_id', 'task_id'),)
+
 def init_db():
     Base.metadata.create_all(engine)
+    # create_all does not upgrade existing SQLite tables. Add nullable columns
+    # in one write transaction; repeated startup preserves every existing row.
+    with engine.begin() as conn:
+        columns={c['name'] for c in inspect(conn).get_columns('day_logs')}
+        legacy='mode' not in columns
+        for name in ('mode','warmup_skipped','lesson_started'):
+            if name not in columns:
+                conn.execute(text(f'ALTER TABLE day_logs ADD COLUMN {name} VARCHAR'))
+        if legacy:
+            conn.execute(text("UPDATE day_logs SET mode='site', lesson_started=started"))

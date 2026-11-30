@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 import calendar
 from sqlalchemy import select
 from sqlalchemy.dialects.sqlite import insert
-from .db import Schedule, DayLog, Attempt, Review, Warmup
+from .db import Schedule, DayLog, Attempt, Review, Warmup, PaperMark
 from .content import Item, catalog
 from .config import TIMEZONE
 from .answers import item_state
@@ -32,11 +32,14 @@ def get_log(db,user_id,day_id):
         log=DayLog(user_id=user_id,day_id=day_id); db.add(log); db.flush()
     return log
 
-def queue_error(db,user_id,item,on=None):
+def queue_error(db,user_id,item,on=None,reset=False):
     on=on or today()
     review=db.scalar(select(Review).where(Review.user_id==user_id,Review.item_id==item.id))
     if not review:
         db.add(Review(user_id=user_id,item_id=item.id,due=(on+timedelta(days=1)).isoformat(),snapshot=json.dumps(asdict(item),ensure_ascii=False)))
+    elif reset:
+        review.stage=0; review.closed=0; review.tries=0; review.waiting=0
+        review.due=(on+timedelta(days=1)).isoformat()
 
 def advance_review(review,correct,on=None):
     from .repetition import advance_review as advance
@@ -56,6 +59,8 @@ def progress(db,user_id,month=None):
     logs=list(db.scalars(select(DayLog).where(DayLog.user_id==user_id)))
     attempts=list(db.scalars(select(Attempt).where(Attempt.user_id==user_id).order_by(Attempt.id)))
     warmups=list(db.scalars(select(Warmup).where(Warmup.user_id==user_id).order_by(Warmup.started)))
+    marks=list(db.scalars(select(PaperMark).where(PaperMark.user_id==user_id)))
+    marked_tasks={m.task_id for m in marks}
     months=sorted({d.month for d in catalog().values()}|{s.date[:7] for s in schedule.values()})
     current=today().strftime('%Y-%m')
     month=month or (current if current in months else next((m for m in months if m>current),months[-1]))
@@ -67,21 +72,28 @@ def progress(db,user_id,month=None):
     for d in days:
         count=sum(i.id in answered for t in d.tasks for i in t.items); total=sum(len(t.items) for t in d.tasks)
         log=bylog.get(d.id); sch=schedule[d.id]
-        status='done' if log and log.submitted and count==total and not any(t.unavailable for t in d.tasks) else ('partial' if count or (log and log.submitted) else ('missed' if sch.date<today().isoformat() else 'future'))
+        done=bool(log and log.submitted and (log.mode=='paper' or count==total) and not any(t.unavailable for t in d.tasks))
+        status='done' if done else ('partial' if count or (log and log.submitted) else ('missed' if sch.date<today().isoformat() else 'future'))
         rows.append({'day':d,'schedule':sch,'log':log,'count':count,'total':total,'status':status,'available':available(sch)})
     month_attempts=[a for a in attempts if a.day_id in selected_ids]
     month_warmups=[w for w in warmups if w.day_id in selected_ids]
-    topics={}
+    topics={}; sources={}; errors={}
+    def accuracy(topic,score,source):
+        for group,key in ((topics,topic),(sources,source)):
+            s=group.setdefault(key,{'correct':0,'total':0}); s['total']+=1; s['correct']+=score
+        if score<1: errors[topic]=errors.get(topic,0)+1
     for a in month_attempts:
-        if a.number!=1 or a.correct is None: continue
-        s=topics.setdefault(a.topic,{'correct':0,'total':0}); s['total']+=1; s['correct']+=a.correct
-    errors={}
-    for a in month_attempts:
-        if a.number==1 and a.correct==0: errors[a.topic]=errors.get(a.topic,0)+1
+        if a.number!=1 or a.correct is None or a.task_id in marked_tasks: continue
+        accuracy(a.topic,a.correct,'Сайт, первая попытка')
+    tasks={t.id:t for d in days for t in d.tasks}
+    for m in marks:
+        if m.day_id not in selected_ids or m.task_id not in tasks: continue
+        for item in tasks[m.task_id].items:
+            accuracy(item.topic,{'correct':1,'partial':0.5,'wrong':0}[m.result],'Бумага, проверка репетитора')
     year,monthnum=map(int,month.split('-'))
     first,length=calendar.monthrange(year,monthnum)
     cells=[None]*first
     for n in range(1,length+1):
         iso=f'{year:04}-{monthnum:02}-{n:02}'
         cells.append({'number':n,'date':iso,'rows':[r for r in rows if r['schedule'].date==iso]})
-    return {'calendar':cells,'month':month,'rows':rows,'logs':[l for l in logs if l.day_id in selected_ids],'attempts':month_attempts,'warmups':month_warmups,'streak':streak(logs),'submitted':sum(bool(r['log'] and r['log'].submitted) for r in rows),'topics':topics,'errors':sorted(errors.items(),key=lambda x:-x[1])}
+    return {'calendar':cells,'month':month,'rows':rows,'logs':[l for l in logs if l.day_id in selected_ids],'attempts':month_attempts,'warmups':month_warmups,'streak':streak(logs),'submitted':sum(bool(r['log'] and r['log'].submitted) for r in rows),'topics':topics,'sources':sources,'errors':sorted(errors.items(),key=lambda x:-x[1])}

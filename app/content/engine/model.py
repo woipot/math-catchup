@@ -28,6 +28,7 @@ class Day:
     tutor: str = ""
     note: str = ""
     holiday: bool = False
+    date_label: str = ""
 
 
 @dataclass
@@ -39,6 +40,7 @@ class Week:
     days: list
     source: Path
     holidays: list = field(default_factory=list)
+    holiday_dates: str = ""
 
 
 def read_week(path, number):
@@ -55,13 +57,14 @@ def read_week(path, number):
         if not line or line == "---":
             continue
         if line.startswith('# Каникулы'):
+            week.holiday_dates=line.removeprefix('# Каникулы').strip(' ·').split('·')[0].strip()
             holiday = True
             day = section = block = None
             continue
         match = re.match(r"## День (\d+) [—–-] (.+)", line)
-        hmatch = re.match(r"## Каникулы, день (\d+)", line)
+        hmatch = re.match(r"## Каникулы, день (\d+)(?:\s*\(([^)]+)\))?", line)
         if hmatch:
-            day = Day(int(hmatch[1]), '15 минут', holiday=True)
+            day = Day(int(hmatch[1]), '15 минут', holiday=True, date_label=hmatch[2] or '')
             week.holidays.append(day)
             section = Section('')
             day.sections.append(section)
@@ -93,13 +96,13 @@ def read_week(path, number):
             answering = True
         else:
             match = re.match(r"\*\*(\d+)\.\*\*\s*(.*)", line)
-            box = re.match(r"\*\*(Правило|Пример(?: с нулём)?)\.\*\*\s*(.*)", line)
+            box = re.match(r"\*\*(Правило|Приём(?: дня)?|Пример(?: с нулём)?)\.\*\*\s*(.*)", line)
             if match:
                 block = Block("task", match[2], int(match[1]))
                 section.blocks.append(block)
                 answering = False
             elif box:
-                block = Block("rule" if box[1] == "Правило" else "example", box[2], label=box[1])
+                block = Block("example" if box[1].startswith("Пример") else "rule", box[2], label=box[1])
                 section.blocks.append(block)
                 answering = False
             elif answering and not line.startswith(('Строка', 'Внизу')):

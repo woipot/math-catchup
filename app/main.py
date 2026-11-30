@@ -15,13 +15,14 @@ from PIL import Image, UnidentifiedImageError
 from sqlalchemy import select, delete, text, func
 from sqlalchemy.exc import IntegrityError
 from . import config
-from .db import Session, init_db, User, LoginSession, LoginFailure, DayLog, Attempt, Review, ReviewAttempt, Warmup, Photo, Chat, Schedule, now
+from .db import Session, init_db, User, LoginSession, LoginFailure, DayLog, Attempt, Review, ReviewAttempt, Warmup, Photo, Chat, Schedule, PaperMark, now
 from .security import authenticate, csrf, user, student, tutor, owned_student, new_session, token_hash, verify_password, hash_password, signer, DUMMY
 from .content import catalog, lookup, render_text, Item, check, student_task_text
 from .services import today, schedule_for, available, get_log, item_state, queue_error, advance_review, progress as build_progress
 from .answers import solution_text
 from .backup import start_worker
 from .ai import explain
+from .lesson import lesson_sections, public_task, day_pdf
 
 @asynccontextmanager
 async def lifespan(app):
@@ -85,6 +86,12 @@ def progress(db,uid,month=None):
 def attempts_for(db,uid,day_id):
     return list(db.scalars(select(Attempt).where(Attempt.user_id==uid,Attempt.day_id==day_id).order_by(Attempt.id)))
 
+def warmup_state(db,uid,day,log):
+    runs={r.task_id:r for r in db.scalars(select(Warmup).where(Warmup.user_id==uid,Warmup.day_id==day.id))}
+    tasks=[t for t in day.tasks if t.warmup]
+    ready=bool(log.submitted or log.warmup_skipped) or all(t.id in runs and runs[t.id].finished for t in tasks)
+    return tasks,runs,ready
+
 @app.get('/health')
 def health(db=Depends(db_session,scope="function")):
     db.execute(text('SELECT 1'))
@@ -138,20 +145,48 @@ def today_page(request:Request,u=Depends(student),db=Depends(db_session,scope="f
     return page(request,'today.html',p=p,chosen=chosen,reviews=review_cards,months=month_choices(db,u.id))
 
 @app.get('/day/{day_id}')
-def day_page(day_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
+def day_page(day_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function"),step:str='',block:int=0):
     day=lesson_access(db,u.id,day_id); log=get_log(db,u.id,day_id)
     attempts=attempts_for(db,u.id,day_id)
     states={i.id:item_state(i,attempts) for t in day.tasks for i in t.items}
     photos=list(db.scalars(select(Photo).where(Photo.user_id==u.id,Photo.day_id==day_id)))
-    # Templates receive student DTOs only: neither Item.expected nor Item.key.
-    sections=[]
-    for s in day.sections:
-        blocks=[]
-        for b in s['blocks']:
-            if 'task' not in b: blocks.append(b); continue
-            t=b['task']; blocks.append({'kind':'task','task':{'id':t.id,'number':t.number,'intro':t.intro,'warmup':t.warmup,'table':t.table,'unavailable':t.unavailable,'items':[i.public() for i in t.items]}})
-        sections.append({'title':s['title'],'blocks':blocks})
-    return page(request,'day.html',day={'id':day.id,'title':day.title,'week':day.week,'number':day.number,'month':day.month},sections=sections,states=states,photos=photos,log=log,completed=sum(v['done'] for v in states.values()),total=len(states))
+    sections=lesson_sections(day)
+    warmups,runs,ready=warmup_state(db,u.id,day,log)
+    default='submit' if log.submitted else 'warmup' if not ready else 'mode' if not log.mode else 'lesson'
+    if step not in ('warmup','mode','lesson','submit'): step=default
+    if step!='warmup' and not ready: step='warmup'
+    if step in ('lesson','submit') and not log.mode: step='mode'
+    block=max(0,min(block,len(sections)-1))
+    current=next((t for t in warmups if not runs.get(t.id) or not runs[t.id].finished),warmups[0] if warmups else None)
+    marks={m.task_id:m for m in db.scalars(select(PaperMark).where(PaperMark.user_id==u.id,PaperMark.day_id==day.id))}
+    return page(request,'day.html',day={'id':day.id,'title':day.title,'week':day.week,'number':day.number,'month':day.month},sections=sections,states=states,photos=photos,log=log,completed=sum(v['done'] for v in states.values()),total=len(states),step=step,block=block,ready=ready,pdf_ready=bool(day_pdf(day)),warmups=[public_task(t) for t in warmups],task=public_task(current) if current else None,run=runs.get(current.id) if current else None,marks=marks)
+
+@app.post('/day/{day_id}/skip-warmup',dependencies=[Depends(csrf)])
+def skip_warmup(day_id:str,u=Depends(student),db=Depends(db_session,scope="function")):
+    lock(db); day=lesson_access(db,u.id,day_id); log=get_log(db,u.id,day_id)
+    if log.submitted: raise HTTPException(409,'День уже сдан')
+    log.warmup_skipped=log.warmup_skipped or now()
+    attempts=attempts_for(db,u.id,day_id)
+    for run in db.scalars(select(Warmup).where(Warmup.user_id==u.id,Warmup.day_id==day_id,Warmup.finished.is_(None))):
+        run.seconds=max(1,int((datetime.now(timezone.utc)-datetime.fromisoformat(run.started)).total_seconds()))
+        run.errors=sum(a.task_id==run.task_id and a.number==1 and a.correct==0 for a in attempts)
+    return RedirectResponse(f'/day/{day_id}?step=mode',status_code=303)
+
+@app.post('/day/{day_id}/mode',dependencies=[Depends(csrf)])
+async def choose_mode(day_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
+    form=await request.form(); mode=form.get('mode')
+    if mode not in ('paper','site'): raise HTTPException(422,'Выбери бумагу или сайт')
+    lock(db); day=lesson_access(db,u.id,day_id); log=get_log(db,u.id,day_id)
+    if log.submitted: raise HTTPException(409,'День уже сдан')
+    if not warmup_state(db,u.id,day,log)[2]: raise HTTPException(409,'Сначала разминка или кнопка «Не могу сейчас»')
+    log.mode=mode; log.lesson_started=log.lesson_started or now()
+    return RedirectResponse(f'/day/{day_id}?step=lesson',status_code=303)
+
+@app.get('/day/{day_id}/pdf')
+def lesson_pdf(day_id:str,u=Depends(student),db=Depends(db_session,scope="function")):
+    day=lesson_access(db,u.id,day_id); path=day_pdf(day)
+    if not path: raise HTTPException(404,'PDF ещё не готов')
+    return FileResponse(path,media_type='application/pdf',filename=path.name)
 
 @app.post('/api/item/{item_id}',dependencies=[Depends(csrf)])
 async def answer(item_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
@@ -160,6 +195,8 @@ async def answer(item_id:str,request:Request,u=Depends(student),db=Depends(db_se
     data=await request.json(); values=data.get('values')
     if not isinstance(values,list) or not 1<=len(values)<=10 or any(not isinstance(v,str) or len(v)>3000 or not v.strip() for v in values): raise HTTPException(422,'Заполни все поля ответа')
     lock(db); day,task,item=entry; lesson_access(db,u.id,day.id)
+    log=get_log(db,u.id,day.id)
+    if not task.warmup and log.mode!='site': raise HTTPException(409,'Для ввода ответа выбери режим «На сайте»')
     if task.warmup:
         run=db.scalar(select(Warmup).where(Warmup.user_id==u.id,Warmup.task_id==task.id))
         if not run or run.finished: raise HTTPException(409,'Сначала начни разминку')
@@ -181,7 +218,7 @@ def trainer_page(task_id:str,request:Request,u=Depends(student),db=Depends(db_se
     attempts=attempts_for(db,u.id,day.id)
     run=db.scalar(select(Warmup).where(Warmup.user_id==u.id,Warmup.task_id==task.id))
     public={'id':task.id,'table':task.table,'items':[i.public() for i in task.items]}
-    return page(request,'trainer.html',day={'id':day.id,'title':day.title},task=public,states={i.id:item_state(i,attempts) for i in task.items},run=run)
+    return page(request,'trainer.html',day={'id':day.id,'title':day.title},task=public,states={i.id:item_state(i,attempts) for i in task.items},run=run,pdf_ready=bool(day_pdf(day)))
 
 @app.post('/api/trainer/{task_id}/start',dependencies=[Depends(csrf)])
 def start_trainer(task_id:str,u=Depends(student),db=Depends(db_session,scope="function")):
@@ -210,8 +247,17 @@ def finish_trainer(task_id:str,u=Depends(student),db=Depends(db_session,scope="f
 async def upload(task_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
     entry=lookup()[1].get(task_id)
     if not entry: raise HTTPException(404,'Задание не найдено')
+    return await save_photos(request,u,db,entry[0],task_id,3)
+
+@app.post('/api/day/{day_id}/photos',dependencies=[Depends(csrf)])
+async def upload_day(day_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
+    day=catalog().get(day_id)
+    if not day: raise HTTPException(404,'День не найден')
+    return await save_photos(request,u,db,day,'',10)
+
+async def save_photos(request,u,db,day,task_id,limit):
     form=await request.form(); files=form.getlist('photos')
-    if not 1<=len(files)<=3: raise HTTPException(422,'Выбери от 1 до 3 фотографий')
+    if not 1<=len(files)<=limit: raise HTTPException(422,f'Выбери от 1 до {limit} фотографий')
     # Read at most 8 MiB per file; a request-body cap also applies at the ASGI boundary.
     converted=[]
     for f in files:
@@ -226,9 +272,13 @@ async def upload(task_id:str,request:Request,u=Depends(student),db=Depends(db_se
                     from PIL import ImageOps
                     image=ImageOps.exif_transpose(image).convert('RGB'); image.thumbnail((1600,1600)); out=io.BytesIO(); image.save(out,format='JPEG',quality=85); converted.append(out.getvalue())
         except (UnidentifiedImageError,ValueError,OSError,Image.DecompressionBombError,Image.DecompressionBombWarning): raise HTTPException(422,'Не удалось прочитать изображение')
-    lock(db); day,task=entry; lesson_access(db,u.id,day.id)
-    count=db.scalar(select(func.count()).select_from(Photo).where(Photo.user_id==u.id,Photo.task_id==task_id))
-    if count+len(files)>3: raise HTTPException(422,'У задания уже есть фото. Всего можно 3.')
+    lock(db); lesson_access(db,u.id,day.id)
+    query=select(func.count()).select_from(Photo).where(Photo.user_id==u.id,Photo.day_id==day.id)
+    day_count=db.scalar(query)
+    if day_count+len(files)>10: raise HTTPException(422,f'На день можно до 10 фото. Уже загружено: {day_count}.')
+    if task_id: query=query.where(Photo.task_id==task_id)
+    count=db.scalar(query)
+    if count+len(files)>limit: raise HTTPException(422,f'Всего можно {limit} фото. Уже загружено: {count}.')
     folder=config.DATA/'uploads'; folder.mkdir(exist_ok=True)
     for data in converted:
         name=secrets.token_hex(20)+'.jpg'; (folder/name).write_bytes(data)
@@ -249,9 +299,12 @@ def photo(photo_id:int,u=Depends(user),db=Depends(db_session,scope="function")):
 async def submit(day_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
     form=await request.form(); feeling=form.get('feeling'); reflection=str(form.get('reflection',''))[:4000]
     if feeling not in ('легко','нормально','трудно'): raise HTTPException(422,'Выбери самооценку')
-    lock(db); lesson_access(db,u.id,day_id); log=get_log(db,u.id,day_id)
+    lock(db); day=lesson_access(db,u.id,day_id); log=get_log(db,u.id,day_id)
     if log.submitted: raise HTTPException(409,'День уже сдан')
-    auto=max(1,int((datetime.now(timezone.utc)-datetime.fromisoformat(log.started)).total_seconds()/60))
+    if not log.mode or not warmup_state(db,u.id,day,log)[2]: raise HTTPException(409,'Сначала разминка и выбор режима')
+    if log.mode=='paper' and not db.scalar(select(func.count()).select_from(Photo).where(Photo.user_id==u.id,Photo.day_id==day_id)):
+        raise HTTPException(422,'Для бумажного занятия нужна хотя бы одна фотография листа')
+    auto=max(1,int((datetime.now(timezone.utc)-datetime.fromisoformat(log.lesson_started or log.started)).total_seconds()/60))
     raw=str(form.get('minutes','')).strip()
     try: minutes=int(raw) if raw else auto
     except ValueError: raise HTTPException(422,'Время нужно указать в минутах')
@@ -328,7 +381,16 @@ def pdf(month:str,filename:str,u=Depends(user)):
 def tutor_index(request:Request,u=Depends(tutor),db=Depends(db_session,scope="function")):
     pupils=list(db.scalars(select(User).where(User.tutor_id==u.id,User.role=='student')))
     cards=[{'student':p,'p':progress(db,p.id)} for p in pupils]
-    return page(request,'tutor.html',cards=cards)
+    pending=[]
+    for pupil in pupils:
+        logs=db.scalars(select(DayLog).where(DayLog.user_id==pupil.id,DayLog.mode=='paper',DayLog.submitted.is_not(None)))
+        for log in logs:
+            day=catalog().get(log.day_id)
+            if not day: continue
+            marked=set(db.scalars(select(PaperMark.task_id).where(PaperMark.user_id==pupil.id,PaperMark.day_id==day.id)))
+            total=sum(not t.warmup for t in day.tasks)
+            if len(marked)<total: pending.append({'pupil':pupil,'day':day,'marked':len(marked),'total':total})
+    return page(request,'tutor.html',cards=cards,pending=pending)
 
 @app.post('/tutor/students',dependencies=[Depends(csrf)])
 async def add_student(request:Request,u=Depends(tutor),db=Depends(db_session,scope="function")):
@@ -363,7 +425,28 @@ def pupil_day(uid:int,day_id:str,request:Request,u=Depends(tutor),db=Depends(db_
     reviews=list(db.scalars(select(Review).where(Review.user_id==uid,Review.item_id.in_(itemids))))
     reviewids=[r.id for r in reviews]
     review_attempts=list(db.scalars(select(ReviewAttempt).where(ReviewAttempt.review_id.in_(reviewids)).order_by(ReviewAttempt.id)))
-    return page(request,'pupil_day.html',pupil=pupil,day=day,attempts=attempts,photos=photos,messages=messages,log=log,reviews=reviews,review_attempts=review_attempts)
+    marks={m.task_id:m for m in db.scalars(select(PaperMark).where(PaperMark.user_id==uid,PaperMark.day_id==day_id))}
+    warmups=list(db.scalars(select(Warmup).where(Warmup.user_id==uid,Warmup.day_id==day_id)))
+    return page(request,'pupil_day.html',pupil=pupil,day=day,attempts=attempts,photos=photos,messages=messages,log=log,reviews=reviews,review_attempts=review_attempts,marks=marks,warmups=warmups)
+
+@app.post('/tutor/student/{uid}/paper/{task_id}',dependencies=[Depends(csrf)])
+async def mark_paper(uid:int,task_id:str,request:Request,u=Depends(tutor),db=Depends(db_session,scope="function")):
+    form=await request.form(); result=form.get('result')
+    if result not in ('correct','partial','wrong'): raise HTTPException(422,'Выберите ✓, частично или ✗')
+    lock(db); owned_student(db,u.id,uid)
+    entry=lookup()[1].get(task_id)
+    if not entry or entry[1].warmup: raise HTTPException(404,'Задание не найдено')
+    day,task=entry
+    log=db.scalar(select(DayLog).where(DayLog.user_id==uid,DayLog.day_id==day.id))
+    if not log or log.mode!='paper' or not log.submitted: raise HTTPException(409,'Бумажный день ещё не сдан')
+    mark=db.scalar(select(PaperMark).where(PaperMark.user_id==uid,PaperMark.task_id==task_id))
+    previous=mark.result if mark else None
+    if not mark:
+        mark=PaperMark(user_id=uid,day_id=day.id,task_id=task_id); db.add(mark)
+    mark.result=result; mark.comment=str(form.get('comment',''))[:2000]; mark.updated=now()
+    if result=='wrong' and previous!='wrong':
+        for item in task.items: queue_error(db,uid,item,reset=True)
+    return RedirectResponse(f'/tutor/student/{uid}/day/{day.id}#'+task_id,status_code=303)
 
 @app.post('/tutor/attempt/{aid}',dependencies=[Depends(csrf)])
 async def mark_attempt(aid:int,request:Request,u=Depends(tutor),db=Depends(db_session,scope="function")):
@@ -410,14 +493,16 @@ def export_csv(uid:int,u=Depends(tutor),db=Depends(db_session,scope="function"),
     attempts=list(db.scalars(select(Attempt).where(Attempt.user_id==uid)))
     warmups=list(db.scalars(select(Warmup).where(Warmup.user_id==uid)))
     out=io.StringIO(); writer=csv.writer(out,delimiter=';')
-    writer.writerow(['date','day','status','minutes','auto_minutes','feeling','reflection','first_correct','first_total','warmup_seconds','warmup_errors'])
+    writer.writerow(['date','day','status','minutes','auto_minutes','feeling','reflection','first_correct','first_total','warmup_seconds','warmup_errors','mode','warmup_skipped','paper_correct','paper_partial','paper_wrong','paper_source'])
+    marks=list(db.scalars(select(PaperMark).where(PaperMark.user_id==uid)))
     def cell(v):
         v=str(v if v is not None else '')
         return "'"+v if v.lstrip()[:1] in ('=','+','-','@','\t','\r') else v
     for r in rows:
         log=r['log']; first=[a for a in attempts if a.day_id==r['day'].id and a.number==1 and a.correct is not None]
         warm=[w for w in warmups if w.day_id==r['day'].id and w.finished]
-        writer.writerow([cell(v) for v in [r['schedule'].date,r['day'].title,r['status'],log.minutes if log else '',log.auto_minutes if log else '',log.feeling if log else '',log.reflection if log else '',sum(a.correct for a in first),len(first),sum(w.seconds for w in warm),sum(w.errors for w in warm)]])
+        paper=[m for m in marks if m.day_id==r['day'].id]
+        writer.writerow([cell(v) for v in [r['schedule'].date,r['day'].title,r['status'],log.minutes if log else '',log.auto_minutes if log else '',log.feeling if log else '',log.reflection if log else '',sum(a.correct for a in first),len(first),sum(w.seconds for w in warm),sum(w.errors for w in warm),log.mode if log else '',log.warmup_skipped if log else '',sum(m.result=='correct' for m in paper),sum(m.result=='partial' for m in paper),sum(m.result=='wrong' for m in paper),'бумага, проверка репетитора' if paper else '']])
     return Response('\ufeff'+out.getvalue(),media_type='text/csv; charset=utf-8',headers={'Content-Disposition':f'attachment; filename="journal-{uid}.csv"'})
 
 class BodyLimit:

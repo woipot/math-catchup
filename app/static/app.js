@@ -36,7 +36,7 @@ async function compress(file){
 }
 for(const form of document.querySelectorAll('.photo-form'))form.addEventListener('submit',async(event)=>{
  event.preventDefault();const button=form.querySelector('button');const status=form.querySelector('.upload-status');button.disabled=true;
- try{const files=[...form.querySelector('input[type="file"]').files];if(!files.length||files.length>3)throw new Error('Выбери от 1 до 3 фото');status.textContent='Уменьшаем и сохраняем фото…';const payload=new FormData();for(const [index,file]of files.entries())payload.append('photos',await compress(file),'solution-'+index+'.jpg');const response=await fetch(form.action,{method:'POST',headers:{'X-CSRF-Token':csrf},body:payload});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Не удалось загрузить фото');sessionStorage.setItem('photo-saved','1');location.reload()}catch(error){status.textContent=error.message;button.disabled=false}
+ try{const files=[...form.querySelector('input[type="file"]').files];if(!files.length||files.length>Number(form.dataset.limit||3))throw new Error('Выбери от 1 до '+(form.dataset.limit||3)+' фото');status.textContent='Уменьшаем и сохраняем фото…';const payload=new FormData();for(const [index,file]of files.entries())payload.append('photos',await compress(file),'solution-'+index+'.jpg');const response=await fetch(form.action,{method:'POST',headers:{'X-CSRF-Token':csrf},body:payload});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Не удалось загрузить фото');sessionStorage.setItem('photo-saved','1');location.reload()}catch(error){status.textContent=error.message;button.disabled=false}
 });
 if(sessionStorage.getItem('photo-saved')){sessionStorage.removeItem('photo-saved');toast('Фото решения сохранены')}
 const chat=document.getElementById('chat-form');
@@ -73,3 +73,18 @@ if(trainer){
   });
  }
 }
+
+// Keep unfinished input through block navigation and paper/site switches in this tab.
+for(const form of document.querySelectorAll('.answer-form,[data-submission]')){
+ const day=document.querySelector('[data-day-id]')?.dataset.dayId||'';
+ const key='lesson-draft:'+document.body.dataset.userId+':'+day+':'+(form.dataset.endpoint||'submission');
+ const controls=[...form.querySelectorAll('input:not([type="hidden"]),textarea,select')];
+ try{const saved=JSON.parse(sessionStorage.getItem(key)||'null');if(saved&&form.dataset.done!=='true')controls.forEach((el,n)=>{if(saved[n]!==undefined){if(el.type==='radio')el.checked=saved[n];else el.value=saved[n]}})}catch{}
+ const save=()=>{try{if(form.dataset.done==='true')sessionStorage.removeItem(key);else sessionStorage.setItem(key,JSON.stringify(controls.map(el=>el.type==='radio'?el.checked:el.value)))}catch{}};
+ form.addEventListener('input',save);form.addEventListener('change',save);window.addEventListener('pagehide',save);
+}
+document.getElementById('help-open')?.addEventListener('click',()=>{const path=document.getElementById('help-task').value;if(path)location.href=path;else toast('Сначала выбери номер задания')});
+const viewer=document.getElementById('photo-viewer');let photoAngle=0;
+for(const link of document.querySelectorAll('.photo-gallery a'))link.addEventListener('click',event=>{if(!viewer)return;event.preventDefault();const img=document.getElementById('photo-large');img.src=link.href;img.style.transform='';photoAngle=0;viewer.showModal()});
+document.getElementById('photo-rotate')?.addEventListener('click',()=>{photoAngle=(photoAngle+90)%360;document.getElementById('photo-large').style.transform='rotate('+photoAngle+'deg)'});
+document.getElementById('photo-close')?.addEventListener('click',()=>viewer.close());
