@@ -18,6 +18,21 @@ def enqueue(db, key, body, audience='tutor'):
                .on_conflict_do_nothing(index_elements=['event_key','chat_id']))
 
 
+def codex_login_notice(db):
+    # One durable tutor notice per local day, across students/site workers/restarts.
+    day = datetime.now(TIMEZONE).date().isoformat()
+    enqueue(db, 'codex-login:'+day,
+            'ИИ-помощник потерял вход в Codex — выполните вход заново\n'
+            'На сервере остановите ai: docker compose stop ai\n'
+            'Команда из DEPLOY.md (раздел 5, подставьте свои значения):\n'
+            'docker run --rm -it --user 10001:10001 '
+            '-e CODEX_HOME=/login -e HOME=/tmp '
+            "--network '<EGRESS_NETWORK>' -e HTTPS_PROXY='<UPSTREAM_PROXY>' "
+            "-v '<CODEX_HOME_PATH>:/login:rw' math-journal-ai codex login --device-auth\n"
+            'Без upstream: уберите HTTPS_PROXY, используйте --network bridge.\n'
+            'После входа: docker compose up -d ai', audience='tutor')
+
+
 def link(uid, day_id=''):
     return os.getenv('PUBLIC_URL','http://localhost:8410').rstrip('/')+f'/tutor/student/{uid}'+(f'/day/{day_id}' if day_id else '')
 

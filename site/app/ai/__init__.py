@@ -3,6 +3,9 @@ from pathlib import Path
 from ..config import OPENAI_MODEL
 from ..content import student_task_text
 
+class CodexLoginError(Exception):
+    pass
+
 def task_context(day,task):
     boxes=[b['text'] for s in day.sections for b in s['blocks'] if b['kind'] in ('rule','example')]
     # Do not serialize Task/Item: those objects contain the private answer key.
@@ -23,6 +26,10 @@ def explain(day,task,history):
         response=httpx.post(os.getenv('AI_URL','http://ai:8001')+'/hint',
             json={'system':system,'context':task_context(day,task),'history':history[-16:],'level':level},timeout=62)
         if response.status_code==429: return 'Помощник занят. Попробуй через минуту.'
+        if response.status_code==503:
+            detail=response.json().get('detail')
+            if isinstance(detail,dict) and detail.get('category')=='codex_auth':
+                raise CodexLoginError()
         response.raise_for_status()
         return response.json()['message']
     if provider!='openai': return 'ИИ-помощник пока не подключён'

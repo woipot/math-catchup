@@ -87,7 +87,11 @@ docker compose run --rm pdf diagnostics
 docker compose exec -T site python -m app.cli check-content
 docker compose run --rm --no-deps site python -m pytest -q -p no:cacheprovider
 docker compose run --rm --entrypoint python pdf -m pytest -q -p no:cacheprovider _src/december
-python3 -m unittest discover -s docker/ai -p 'test_*.py' -v
+docker compose build ai
+docker run --rm --network none --read-only --user 10001:10001 \
+  --tmpfs /tmp:rw,exec,size=128m,mode=1777 \
+  -v "$PWD/docker/ai:/tests:ro" -w /tests math-journal-ai \
+  python -m unittest discover -s . -p 'test_*.py' -v
 ./site/scripts/local-qa.sh
 ```
 

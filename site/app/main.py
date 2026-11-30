@@ -21,9 +21,9 @@ from .content import catalog, lookup, render_text, Item, check, student_task_tex
 from .services import today, schedule_for, available, get_log, item_state, queue_error, advance_review, progress as build_progress
 from .answers import solution_text
 from .backup import start_worker
-from .ai import explain, connected
+from .ai import explain, connected, CodexLoginError
 from .lesson import lesson_sections, public_task, day_pdf
-from .notifications import warmup_notice, submission_notice
+from .notifications import warmup_notice, submission_notice, codex_login_notice
 
 @asynccontextmanager
 async def lifespan(app):
@@ -376,6 +376,10 @@ def help_message(task_id:str,request:Request,u=Depends(student),db=Depends(db_se
     db.add(Chat(user_id=u.id,task_id=task_id,role='user',text=value,date=today().isoformat())); db.commit()
     messages=list(db.scalars(select(Chat).where(Chat.user_id==u.id,Chat.task_id==task_id).order_by(Chat.id)))
     try: result=explain(day,task,[{'role':m.role,'content':m.text} for m in messages if m.role=='user' or m.hint_level is not None])
+    except CodexLoginError:
+        logging.warning('AI request failed (codex_auth)')
+        codex_login_notice(db)
+        result='Помощник временно недоступен, напиши репетитору'
     except Exception as exc:
         logging.warning('AI request failed (%s)',type(exc).__name__); result='ИИ-помощник сейчас недоступен. Напиши репетитору или попробуй позже.'
     success=connected() and not any(s in result for s in ('не подключён','недоступен','занят','позже или напиши'))
