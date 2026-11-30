@@ -32,7 +32,8 @@ def render(name,template,user=student,**ctx):
  html=html.replace('<link rel="stylesheet" href="/static/app.css">','<style>'+(ROOT/'app/static/app.css').read_text()+'</style>')
  html=html.replace('src="/static/app.js"','src="'+(ROOT/'app/static/app.js').as_uri()+'"')
  html=html.replace('href="/static/icon.svg"','href="'+(ROOT/'app/static/icon.svg').as_uri()+'"')
- for n in range(1,11):html=html.replace('src="/photo/'+str(n)+'"','src="'+fixture+'"')
+ for n in range(1,11):
+  for attr in ('src','href'):html=html.replace(attr+'="/photo/'+str(n)+'"',attr+'="'+fixture+'"')
  (out/(name+'.html')).write_text(html);names.append(name)
 
 render('login','login.html',user=None,error='')

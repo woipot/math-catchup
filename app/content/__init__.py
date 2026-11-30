@@ -177,7 +177,8 @@ def make_item(task_id,label,q,a,intro,topic):
         item.kind='signs';item.fields=['Расстояние','За час, км','Через 3 часа, км'];item.choices={'Расстояние':['увеличивается','уменьшается']};item.expected=['увеличивается','9','27'];return item
     if 'Расставь знаки' in intro or 'Разложи' in intro or 'множител' in intro.lower():
         item.kind='manual'; item.fields=['Разложение и объяснение']
-        if 'между четырьмя двойками' in intro and len(re.findall(r'\d+',a.split('(')[0]))!=4:
+        candidate=re.split(r'\s+\((?:или|например)\b',a,maxsplit=1)[0]
+        if 'между четырьмя двойками' in intro and re.findall(r'\d+',candidate)!=['2']*4:
             item.key='⚠ В исходном ответе пять двоек. Четырьмя двойками без скобок возможны 8, 10, 16; для 12 нужны скобки: (2 + 2 + 2) · 2. Исходный ответ: '+a
         return item
     if not a or (re.search(r'Почему|Где ошибка|В чём|Объясни|Прав ли|Перепиши|Мои трудные',context,re.I) and 'Найди ошиб' not in intro):

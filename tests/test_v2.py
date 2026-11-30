@@ -60,9 +60,15 @@ class V2Tests(unittest.TestCase):
             for token in re.findall(r'\[ГЕН ТАБЛИЦА[^\]]+\]',path.read_text()):
                 rows=generate(token);self.assertGreaterEqual(sum(r['op']==':' for r in rows),len(rows)/2)
 
-    def test_typography_and_warning(self):
+    def test_typography_and_corrected_four_twos(self):
         result=render_text('2³, 2¹⁰, v<sub>1</sub> <script>alert(1)</script>')
         self.assertIn('2<sup>3</sup>',result);self.assertIn('2<sup>10</sup>',result);self.assertIn('v<sub>1</sub>',result);self.assertNotIn('<script>',result)
         self.assertIn('square-grid',render_text('[КЛЕТКИ 3×3]'))
-        item=lookup()[2]['2026-12-w4-d5-t5-iв'][2];self.assertIn('⚠',item.key);self.assertEqual(item.kind,'manual')
+        task=lookup()[1]['2026-12-w4-d5-t5'][1]
+        self.assertTrue(task.items)
+        for item in task.items:
+            self.assertNotIn('⚠',item.key)
+            self.assertEqual(item.kind,'manual')
+            candidate=re.split(r'\s+\((?:или|например)\b',item.key,maxsplit=1)[0]
+            self.assertEqual(re.findall(r'\d+',candidate),['2']*4)
 if __name__=='__main__':unittest.main()

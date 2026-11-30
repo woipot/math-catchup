@@ -7,6 +7,8 @@ for(const form of document.querySelectorAll('.answer-form')){
  if(form.dataset.done==='true')for(const input of form.querySelectorAll('input,textarea,select'))input.disabled=true;
  form.addEventListener('submit',async(event)=>{
   event.preventDefault();const button=form.querySelector('button');if(button.disabled)return;button.disabled=true;
+  // Cancel a pending smooth focus scroll before the request yields to the browser.
+  window.scrollTo({left:window.scrollX,top:window.scrollY,behavior:'instant'});
   const status=form.querySelector('.answer-status');const solution=form.querySelector('.solution');let position;
   try{const data=await api(form.dataset.endpoint,{values:[...form.querySelectorAll('[name="value"]')].map(el=>el.value.trim())});
    position={left:window.scrollX,top:window.scrollY};

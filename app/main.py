@@ -139,7 +139,9 @@ def logout(request:Request,db=Depends(db_session,scope="function")):
 def today_page(request:Request,u=Depends(student),db=Depends(db_session,scope="function"),month:str=''):
     p=progress(db,u.id,month or None)
     open_rows=[r for r in p['rows'] if r['available'] and not (r['log'] and r['log'].submitted)]
-    chosen=next((r for r in open_rows if r['schedule'].date==today().isoformat()),open_rows[-1] if open_rows else None)
+    past_rows=[r for r in open_rows if r['schedule'].date<today().isoformat()]
+    fallback=past_rows[-1] if past_rows else open_rows[0] if open_rows else None
+    chosen=next((r for r in open_rows if r['schedule'].date==today().isoformat()),fallback)
     due=list(db.scalars(select(Review).where(Review.user_id==u.id,Review.closed==0,Review.due<=today().isoformat())))
     review_cards=[{'id':r.id,'item':Item(**json.loads(r.snapshot)).public(),'stage':r.stage} for r in due]
     return page(request,'today.html',p=p,chosen=chosen,reviews=review_cards,months=month_choices(db,u.id))
@@ -321,7 +323,8 @@ def reviews_page(request:Request,u=Depends(student),db=Depends(db_session,scope=
         cards.append({'review':{'id':r.id,'stage':r.stage,'tries':r.tries},'item':Item(**json.loads(r.snapshot)).public(),'state':{'done':bool(r.waiting),'count':1 if r.waiting else r.tries,'correct':None if r.waiting else 0 if r.tries else None,'value':json.loads(last.value) if r.waiting and last else [],'comment':last.comment if last else ''}})
     recent=db.execute(select(ReviewAttempt,Review).join(Review,ReviewAttempt.review_id==Review.id).where(Review.user_id==u.id).order_by(ReviewAttempt.id.desc()).limit(20)).all()
     history=[{'text':Item(**json.loads(r.snapshot)).text,'correct':a.correct,'comment':a.comment,'date':a.created[:10]} for a,r in recent]
-    return page(request,'reviews.html',cards=cards,history=history)
+    upcoming=[{'item':Item(**json.loads(r.snapshot)).public(),'due':r.due} for r in db.scalars(select(Review).where(Review.user_id==u.id,Review.closed==0,Review.due>today().isoformat()).order_by(Review.due,Review.id))]
+    return page(request,'reviews.html',cards=cards,history=history,upcoming=upcoming)
 
 @app.post('/api/review/{review_id}',dependencies=[Depends(csrf)])
 async def review_answer(review_id:int,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):

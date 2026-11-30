@@ -4,7 +4,7 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const {exe
 (async()=>{
  const root=path.resolve(__dirname,'..');fs.mkdirSync(path.join(root,'qa/screenshots'),{recursive:true});
  const screens=JSON.parse(fs.readFileSync(path.join(root,'qa/preview-screens.json'),'utf8'));
- const executable=executablePath();const browser=await chromium.launch({headless:true,...(executable?{executablePath:executable}:{}),args:process.platform==='darwin'?['--no-sandbox','--single-process']:[]});
+ const executable=executablePath();const browser=await chromium.launch({headless:true,...(executable?{executablePath:executable}:{}),args:['--disable-gpu']});
  const results=[];
  try{
  const page=await browser.newPage({viewport:{width:390,height:900},deviceScaleFactor:1});
@@ -17,7 +17,9 @@ const {chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');const {exe
    const layout=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,step:document.querySelector('[data-lesson-step]')?.dataset.lessonStep,blocks:document.querySelectorAll('.lesson-section').length}));
    results.push({name,width,file,...layout});
    if(name==='pupil-day'){
-    await page.locator('#day-photos a').first().click();await page.locator('#photo-rotate').click();
+    await page.locator('#day-photos a').first().click();
+    await page.locator('#photo-large').evaluate(async img=>{await img.decode();if(!img.naturalWidth)throw new Error('Photo preview did not load')});
+    await page.locator('#photo-rotate').click();
     await page.screenshot({path:path.join(root,'qa/screenshots',`preview-photo-rotate-${width}.png`)});await page.locator('#photo-close').click();
    }
   }

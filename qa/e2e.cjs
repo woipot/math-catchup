@@ -15,13 +15,13 @@ const passwords={tutor:credentials.match(/tutor: qa_tutor\npassword: (.+)/)?.[1]
 assert.ok(passwords.student&&passwords.tutor,'Create demo credentials first');
 const base=process.env.BASE_URL||'http://localhost:8410';const screenshots=[];const scrollChecks=[];
 (async()=>{
- const browser=await chromium.launch({headless:true,executablePath:executablePath(),args:process.platform==='darwin'?['--no-sandbox','--single-process']:[]});
+ const browser=await chromium.launch({headless:true,executablePath:executablePath(),args:['--disable-gpu']});
  try{
  const context=await browser.newContext({viewport:{width:390,height:900}});const page=await context.newPage();const failures=[];
  page.on('pageerror',error=>failures.push(error.message));
  async function login(role){await page.goto(base+'/login');await page.locator('[name="login"]').fill('qa_'+role);await page.locator('[name="password"]').fill(passwords[role]);await Promise.all([page.waitForURL(url=>!url.pathname.includes('login')),page.getByRole('button',{name:'Войти',exact:true}).click()])}
  async function logout(){await Promise.all([page.waitForURL('**/login'),page.locator('form[action="/logout"] button:visible').click()])}
- async function shot(name){for(const width of [390,1280]){await page.setViewportSize({width,height:900});const file=`live-${name}-${width}.png`;await page.locator('img').evaluateAll(async images=>Promise.all(images.map(img=>{img.loading='eager';return img.decode().catch(()=>{})})));await page.screenshot({path:path.join(root,'qa/screenshots',file)});screenshots.push(file);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`overflow ${name} ${width}`)}await page.setViewportSize({width:390,height:900})}
+ async function shot(name){for(const width of [390,1280]){await page.setViewportSize({width,height:900});const file=`live-${name}-${width}.png`;await page.locator('img').evaluateAll(async images=>Promise.all(images.map(img=>{img.loading='eager';return img.decode().catch(()=>{})})));await page.evaluate(async()=>{await document.fonts.ready;await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))});await page.screenshot({path:path.join(root,'qa/screenshots',file),fullPage:name==='scheduled-reviews'});screenshots.push(file);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`overflow ${name} ${width}`)}await page.setViewportSize({width:390,height:900})}
  async function warmup(day){
   await page.goto(base+'/day/'+day.id);await shot(day===fixture.site?'warmup':'paper-warmup');
   for(const task of day.warmups){
@@ -73,6 +73,10 @@ const base=process.env.BASE_URL||'http://localhost:8410';const screenshots=[];co
  await shot('paper-reviewed');await page.goto(`${base}/tutor/student/${fixture.student_id}`);assert.match(await page.locator('#progress').innerText(),/Бумага, проверка репетитора/);
  await page.goto(base+'/tutor');assert.equal(await page.locator(`#pending-paper a[href$="/day/${paper.id}"]`).count(),0);await logout();
  await login('student');await page.goto(base+'/day/'+paper.id);assert.match(await page.locator('.paper-feedback').innerText(),/проверь обратным действием/);await shot('paper-feedback');
- assert.deepEqual(failures,[]);fs.writeFileSync(path.join(root,'qa/e2e-result.json'),JSON.stringify({passed:true,resetDemo:true,days:[site.id,paper.id],checked:['warmup','mode','one block per screen','online answer scroll','site submit','paper photo required','upload','paper submit','pending list','photo rotate','paper marks','accuracy source','student feedback'],screenshots,scrollChecks},null,2));console.log('E2E passed');
+ await page.goto(base+'/reviews');
+ for(const id of paper.paperTasks[0].items)assert.equal(await page.locator(`[data-review-item="${id}"]`).count(),1,'wrong paper item is scheduled for the student');
+ for(const task of paper.paperTasks.slice(1))for(const id of task.items)assert.equal(await page.locator(`[data-review-item="${id}"]`).count(),0,'correct paper item is not scheduled');
+ assert.equal(await page.locator('#upcoming-reviews .answer-form').count(),0,'future reviews open on their due date');await shot('scheduled-reviews');
+ assert.deepEqual(failures,[]);fs.writeFileSync(path.join(root,'qa/e2e-result.json'),JSON.stringify({passed:true,resetDemo:true,days:[site.id,paper.id],checked:['student scheduled reviews','warmup','mode','one block per screen','online answer scroll','site submit','paper photo required','upload','paper submit','pending list','photo rotate','paper marks','accuracy source','student feedback'],screenshots,scrollChecks},null,2));console.log('E2E passed');
  }finally{await browser.close()}
 })().catch(error=>{console.error(error);process.exitCode=1});

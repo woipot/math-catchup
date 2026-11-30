@@ -1,6 +1,7 @@
 """Workflow tests use a tiny catalog: independent of methodologist renumbering."""
 import io
 import json
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -56,6 +57,18 @@ def choose(ctx,token,mode='paper'):
     c=ctx.client;did=ctx.day.id
     assert c.post(f'/day/{did}/skip-warmup',data={'csrf':token},follow_redirects=False).status_code==303
     return c.post(f'/day/{did}/mode',data={'csrf':token,'mode':mode},follow_redirects=False)
+
+
+@pytest.mark.parametrize('on,number', [('2026-11-30',3),('2026-12-05',3),('2026-12-09',9),('2026-12-10',9)])
+def test_today_selects_nearest_open_lesson(lesson,monkeypatch,on,number):
+    monkeypatch.setattr(main,'today',lambda:date.fromisoformat(on))
+    monkeypatch.setattr(services,'today',lambda:date.fromisoformat(on))
+    with Session.begin() as db:
+        for row in db.scalars(select(Schedule).where(Schedule.user_id==2)):
+            row.date=f'2026-12-{lesson.days[row.day_id].number:02}'
+    login_as(lesson.client)
+    response=lesson.client.get('/today')
+    assert response.context['chosen']['day'].number==number
 
 
 def image_bytes():
@@ -168,6 +181,15 @@ def test_marks_queue_all_items_once_and_feed_accuracy_and_feedback(lesson):
     html=c.get('/day/'+lesson.day.id).text
     assert 'Уже лучше' in html and 'Частично' in html
     assert 'PRIVATE_CANARY' not in html and 'OTHER_PRIVATE_KEY' not in html and 'SECRET_TUTOR_NOTE' not in html
+    reviews=c.get('/reviews').text
+    assert 'Запланированные повторения' in reviews
+    for item in lesson.work.items:
+        assert f'data-review-item="{item.id}"' in reviews
+    for item in lesson.day.tasks[-1].items:
+        assert f'data-review-item="{item.id}"' not in reviews
+    assert 'PRIVATE_CANARY' not in reviews and 'OTHER_PRIVATE_KEY' not in reviews
+    c.cookies.clear();login_as(c,'other')
+    assert 'data-review-item=' not in c.get('/reviews').text
 
 
 def test_mark_ownership_and_pending_until_every_task_marked(lesson):
