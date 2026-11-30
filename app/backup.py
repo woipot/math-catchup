@@ -15,11 +15,21 @@ def backup():
     return target
 
 def restore(path):
-    source=Path(path)
-    with sqlite3.connect(source) as db:
-        if db.execute('PRAGMA integrity_check').fetchone()[0]!='ok': raise ValueError('Повреждённый backup')
-    backup()
-    with sqlite3.connect(source) as src,sqlite3.connect(DATA/'math.sqlite3') as dst: src.backup(dst)
+    source=Path(path).resolve()
+    live=(DATA/'math.sqlite3').resolve()
+    if not source.is_file() or source==live: raise ValueError('Укажите существующий файл резервной копии')
+    # Copy before touching any backups: restoring today's daily file must never
+    # overwrite that same file with the current database first.
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='math-restore-') as folder:
+        snapshot=Path(folder)/'restore.sqlite3'
+        with sqlite3.connect(source.as_uri()+'?mode=ro',uri=True) as src:
+            if src.execute('PRAGMA integrity_check').fetchone()[0]!='ok': raise ValueError('Повреждённый backup')
+            with sqlite3.connect(snapshot) as dest: src.backup(dest)
+        backups=DATA/'backups'; backups.mkdir(exist_ok=True)
+        before=backups/('before-restore-'+datetime.now(TIMEZONE).strftime('%Y%m%dT%H%M%S%f')+'.sqlite3')
+        with sqlite3.connect(live) as src,sqlite3.connect(before) as dest: src.backup(dest)
+        with sqlite3.connect(snapshot) as src,sqlite3.connect(live) as dest: src.backup(dest)
 
 def start_worker():
     stop=threading.Event()
@@ -31,5 +41,5 @@ def start_worker():
                 try: backup(); last=current
                 except Exception: logging.exception('Daily database backup failed')
             stop.wait(60)
-    worker=threading.Thread(target=loop,daemon=True,name='daily-backup'); worker.start()
+    worker=threading.Thread(target=loop,daemon=True,name='daily-backup'); worker.start(); stop.worker=worker
     return stop

@@ -11,6 +11,9 @@ from app.config import CONTENT_ROOT, ROOT
 class ContentTests(unittest.TestCase):
     def test_all_weeks_and_holidays_counts(self):
         days,tasks,items=lookup()
+        days={k:d for k,d in days.items() if d.month=='2026-12'}
+        tasks={k:(d,t) for k,(d,t) in tasks.items() if d.month=='2026-12'}
+        items={k:(d,t,i) for k,(d,t,i) in items.items() if d.month=='2026-12'}
         self.assertEqual((len(days),len(tasks),len(items)),(24,135,1138))
         expected={1:(5,38,390),2:(5,30,231),3:(5,30,222),4:(5,25,199),5:(4,12,96)}
         for week,counts in expected.items():
@@ -45,7 +48,7 @@ class ContentTests(unittest.TestCase):
             self.assertEqual(len(rows),len(task.items))
             for row,item in zip(rows,task.items):
                 self.assertTrue(item.text.startswith(f'{row["left"]} {row["op"]} {row["right"]}'))
-                self.assertEqual(item.expected,[str(row['answer'])]);total+=1
+                self.assertEqual(item.expected,[str(row['answer'])]);total+=int(day.month=='2026-12')
         self.assertEqual(total,580)
 
     def test_no_answer_or_tutor_text_in_student_task_wording(self):
@@ -107,6 +110,25 @@ class ContentTests(unittest.TestCase):
         self.assertEqual(i.fields,['Сумма цифр','На 2','На 3','На 5','На 9','На 10'])
         self.assertTrue(check(i,['9','+','+','-','+','-']))
         self.assertFalse(check(i,['9','+','-','-','+','-']))
+
+    def test_only_actual_warmups_use_trainer(self):
+        for day in catalog().values():
+            if day.week==5:
+                self.assertEqual([t.number for t in day.tasks if t.warmup],[1])
+        self.assertFalse(lookup()[1]['2026-12-w1-d5-t2'][1].warmup)
+        self.assertTrue(lookup()[1]['2026-12-w1-d1-t1'][1].warmup)
+
+    def test_yes_no_fields_are_structured(self):
+        item=lookup()[2]['2026-12-w4-d3-t4-iв'][2]
+        self.assertEqual(item.kind,'signs')
+        self.assertTrue(check(item,['да','да']))
+        self.assertEqual(item.choices,{'На 5?':['да','нет'],'На 3?':['да','нет']})
+
+    def test_examples_are_filled_but_exercises_are_not(self):
+        from app.content import render_text
+        self.assertNotIn('>834<',render_text('[СТОЛБИК 478 + 356]'))
+        filled=render_text('[СТОЛБИК 478 + 356]',True)
+        self.assertIn('>8<',filled);self.assertIn('>3<',filled);self.assertIn('>4<',filled)
 
     def test_arithmetic_interpreter_rejects_code(self):
         self.assertEqual(arithmetic('7·(12+3)'),105)

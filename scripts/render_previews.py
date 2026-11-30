@@ -48,7 +48,7 @@ task=day.tasks[0];public={'id':task.id,'table':True,'items':[i.public() for i in
 render('trainer','trainer.html',day=day,task=public,states={i.id:item_state(i,[]) for i in task.items},run=None)
 path=out/'trainer.html';html=path.read_text().replace('class="panel trainer-intro"','class="panel trainer-intro" hidden').replace('id="trainer-active" hidden','id="trainer-active"');path.write_text(html)
 render('tutor','tutor.html',user=tutor,cards=[{'student':student,'p':p}])
-render('pupil','pupil.html',user=tutor,pupil=student,p=p,pdfs=['Неделя_1_ученик.pdf'],months=['2026-12'],chart=[{'day':day.id,'seconds':345,'errors':3,'label':'12-01'},{'day':day.id,'seconds':290,'errors':1,'label':'12-02'}])
+render('pupil','pupil.html',user=tutor,pupil=student,p=p,pdfs=[{'month':'2026-12','name':'Неделя_1_ученик.pdf'}],months=['2026-12'],chart=[{'day':day.id,'seconds':345,'errors':3,'label':'12-01'},{'day':day.id,'seconds':290,'errors':1,'label':'12-02'}])
 attempts=[NS(id=1,item_id=day.id+'-t5-iи',number=1,correct=None,value=json.dumps(['При умножении на ноль получается ноль.']),comment=''),NS(id=2,item_id=day.id+'-t6-iа',number=1,correct=0,value='["7"]',comment='Проверь обратным действием'),NS(id=3,item_id=day.id+'-t6-iа',number=2,correct=1,value='["8"]',comment='')]
 render('pupil-day','pupil_day.html',user=tutor,pupil=student,day=day,attempts=attempts,photos=[NS(id=1,task_id=day.id+'-t6')],messages=[],log=log,reviews=[],review_attempts=[])
 pd=out/'pupil-day.html';pd.write_text(pd.read_text().replace('src="/photo/1"','src="'+(ROOT/'qa/fixture-solution.jpg').as_uri()+'"'))

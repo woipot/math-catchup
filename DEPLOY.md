@@ -183,3 +183,5 @@ docker compose up -d app
 ```
 
 Восстанавливайте поверх чистого/отдельного volume, чтобы не оставить файлы от другой БД. `.env` и Cloudflare/Tailscale хранятся отдельно от volume. Логи: `docker compose logs --tail 100 -f app`. Остановка: `docker compose stop`; `down -v` удалит данные и для обычной остановки не используется.
+
+Официальные инструкции: [Docker Engine для Ubuntu](https://docs.docker.com/engine/install/ubuntu/), [Cloudflare Tunnel как служба](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/do-more-with-tunnels/local-management/as-a-service/linux/), [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve).

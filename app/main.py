@@ -26,9 +26,9 @@ from .ai import explain
 async def lifespan(app):
     init_db(); catalog(); stop=start_worker()
     yield
-    stop.set()
+    stop.set(); stop.worker.join(timeout=5)
 
-app=FastAPI(title='Математика — журнал и задания',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(title='Математика — журнал и задания',lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None,redirect_slashes=False)
 app.mount('/static',StaticFiles(directory=config.ROOT/'app/static'),name='static')
 templates=Jinja2Templates(directory=config.ROOT/'app/templates')
 templates.env.filters['math']=render_text
@@ -74,15 +74,18 @@ def lock(db):
     # Serialize read-modify-write operations: two tabs cannot create a third try.
     db.execute(text('BEGIN IMMEDIATE'))
 
+def month_choices(db,uid):
+    return sorted({d.month for d in catalog().values()}|{s.date[:7] for s in schedule_for(db,uid).values()})
+
 def progress(db,uid,month=None):
-    if month and month not in {d.month for d in catalog().values()}: raise HTTPException(422,'Такого месяца в плане нет')
+    if month and month not in month_choices(db,uid): raise HTTPException(422,'Такого месяца в плане нет')
     return build_progress(db,uid,month)
 
 def attempts_for(db,uid,day_id):
     return list(db.scalars(select(Attempt).where(Attempt.user_id==uid,Attempt.day_id==day_id).order_by(Attempt.id)))
 
 @app.get('/health')
-def health(db=Depends(db_session)):
+def health(db=Depends(db_session,scope="function")):
     db.execute(text('SELECT 1'))
     return {'status':'ok'}
 
@@ -100,7 +103,7 @@ def login_page(request:Request):
     return response
 
 @app.post('/login',dependencies=[Depends(csrf)])
-async def login(request:Request,db=Depends(db_session)):
+async def login(request:Request,db=Depends(db_session,scope="function")):
     form=await request.form(); login=str(form.get('login','')).strip()[:80]; password=str(form.get('password',''))[:201]
     address=request.client.host if request.client else 'local'
     lock(db)
@@ -120,21 +123,21 @@ async def login(request:Request,db=Depends(db_session)):
     return response
 
 @app.post('/logout',dependencies=[Depends(csrf)])
-def logout(request:Request,db=Depends(db_session)):
+def logout(request:Request,db=Depends(db_session,scope="function")):
     db.execute(delete(LoginSession).where(LoginSession.token==token_hash(request.cookies.get('math_session',''))))
     response=RedirectResponse('/login',status_code=303); response.delete_cookie('math_session'); return response
 
 @app.get('/today')
-def today_page(request:Request,u=Depends(student),db=Depends(db_session),month:str=''):
+def today_page(request:Request,u=Depends(student),db=Depends(db_session,scope="function"),month:str=''):
     p=progress(db,u.id,month or None)
     open_rows=[r for r in p['rows'] if r['available'] and not (r['log'] and r['log'].submitted)]
     chosen=next((r for r in open_rows if r['schedule'].date==today().isoformat()),open_rows[-1] if open_rows else None)
     due=list(db.scalars(select(Review).where(Review.user_id==u.id,Review.closed==0,Review.due<=today().isoformat())))
     review_cards=[{'id':r.id,'item':Item(**json.loads(r.snapshot)).public(),'stage':r.stage} for r in due]
-    return page(request,'today.html',p=p,chosen=chosen,reviews=review_cards,months=sorted({d.month for d in catalog().values()}))
+    return page(request,'today.html',p=p,chosen=chosen,reviews=review_cards,months=month_choices(db,u.id))
 
 @app.get('/day/{day_id}')
-def day_page(day_id:str,request:Request,u=Depends(student),db=Depends(db_session)):
+def day_page(day_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
     day=lesson_access(db,u.id,day_id); log=get_log(db,u.id,day_id)
     attempts=attempts_for(db,u.id,day_id)
     states={i.id:item_state(i,attempts) for t in day.tasks for i in t.items}
@@ -150,7 +153,7 @@ def day_page(day_id:str,request:Request,u=Depends(student),db=Depends(db_session
     return page(request,'day.html',day={'id':day.id,'title':day.title,'week':day.week,'number':day.number,'month':day.month},sections=sections,states=states,photos=photos,log=log,completed=sum(v['done'] for v in states.values()),total=len(states))
 
 @app.post('/api/item/{item_id}',dependencies=[Depends(csrf)])
-async def answer(item_id:str,request:Request,u=Depends(student),db=Depends(db_session)):
+async def answer(item_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
     entry=lookup()[2].get(item_id)
     if not entry: raise HTTPException(404,'Пункт не найден')
     data=await request.json(); values=data.get('values')
@@ -169,7 +172,7 @@ async def answer(item_id:str,request:Request,u=Depends(student),db=Depends(db_se
     return item_state(item,old+[row])
 
 @app.get('/trainer/{task_id}')
-def trainer_page(task_id:str,request:Request,u=Depends(student),db=Depends(db_session)):
+def trainer_page(task_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
     entry=lookup()[1].get(task_id)
     if not entry: raise HTTPException(404,'Разминка не найдена')
     day,task=entry; lesson_access(db,u.id,day.id)
@@ -180,7 +183,7 @@ def trainer_page(task_id:str,request:Request,u=Depends(student),db=Depends(db_se
     return page(request,'trainer.html',day={'id':day.id,'title':day.title},task=public,states={i.id:item_state(i,attempts) for i in task.items},run=run)
 
 @app.post('/api/trainer/{task_id}/start',dependencies=[Depends(csrf)])
-def start_trainer(task_id:str,u=Depends(student),db=Depends(db_session)):
+def start_trainer(task_id:str,u=Depends(student),db=Depends(db_session,scope="function")):
     entry=lookup()[1].get(task_id)
     if not entry or not entry[1].warmup: raise HTTPException(404,'Разминка не найдена')
     lock(db); day,task=entry; lesson_access(db,u.id,day.id); get_log(db,u.id,day.id)
@@ -190,7 +193,7 @@ def start_trainer(task_id:str,u=Depends(student),db=Depends(db_session)):
     return {'started':run.started,'finished':run.finished,'seconds':run.seconds,'errors':run.errors}
 
 @app.post('/api/trainer/{task_id}/finish',dependencies=[Depends(csrf)])
-def finish_trainer(task_id:str,u=Depends(student),db=Depends(db_session)):
+def finish_trainer(task_id:str,u=Depends(student),db=Depends(db_session,scope="function")):
     entry=lookup()[1].get(task_id)
     if not entry: raise HTTPException(404,'Разминка не найдена')
     lock(db); day,task=entry; lesson_access(db,u.id,day.id)
@@ -203,7 +206,7 @@ def finish_trainer(task_id:str,u=Depends(student),db=Depends(db_session)):
     return {'seconds':run.seconds,'errors':run.errors}
 
 @app.post('/api/photo/{task_id}',dependencies=[Depends(csrf)])
-async def upload(task_id:str,request:Request,u=Depends(student),db=Depends(db_session)):
+async def upload(task_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
     entry=lookup()[1].get(task_id)
     if not entry: raise HTTPException(404,'Задание не найдено')
     form=await request.form(); files=form.getlist('photos')
@@ -232,15 +235,17 @@ async def upload(task_id:str,request:Request,u=Depends(student),db=Depends(db_se
     return {'message':'Фото сохранены'}
 
 @app.get('/photo/{photo_id}')
-def photo(photo_id:int,u=Depends(user),db=Depends(db_session)):
+def photo(photo_id:int,u=Depends(user),db=Depends(db_session,scope="function")):
     p=db.get(Photo,photo_id)
     if not p: raise HTTPException(404,'Фото не найдено')
     owner=db.get(User,p.user_id)
     if p.user_id!=u.id and not (u.role=='tutor' and owner.tutor_id==u.id): raise HTTPException(404,'Фото не найдено')
-    return FileResponse(config.DATA/'uploads'/p.filename,media_type='image/jpeg',headers={'Content-Disposition':'inline'})
+    path=config.DATA/'uploads'/p.filename
+    if not path.is_file(): raise HTTPException(404,'Файл фото не найден в хранилище')
+    return FileResponse(path,media_type='image/jpeg',headers={'Content-Disposition':'inline'})
 
 @app.post('/day/{day_id}/submit',dependencies=[Depends(csrf)])
-async def submit(day_id:str,request:Request,u=Depends(student),db=Depends(db_session)):
+async def submit(day_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
     form=await request.form(); feeling=form.get('feeling'); reflection=str(form.get('reflection',''))[:4000]
     if feeling not in ('легко','нормально','трудно'): raise HTTPException(422,'Выбери самооценку')
     lock(db); lesson_access(db,u.id,day_id); log=get_log(db,u.id,day_id)
@@ -254,18 +259,20 @@ async def submit(day_id:str,request:Request,u=Depends(student),db=Depends(db_ses
     return RedirectResponse('/today',status_code=303)
 
 @app.get('/reviews')
-def reviews_page(request:Request,u=Depends(student),db=Depends(db_session)):
+def reviews_page(request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
     rows=list(db.scalars(select(Review).where(Review.user_id==u.id,Review.closed==0,Review.due<=today().isoformat())))
     cards=[]
     for r in rows:
         last=db.scalar(select(ReviewAttempt).where(ReviewAttempt.review_id==r.id).order_by(ReviewAttempt.id.desc()).limit(1))
-        cards.append({'review':{'id':r.id,'stage':r.stage,'tries':r.tries},'item':Item(**json.loads(r.snapshot)).public(),'state':{'done':bool(r.waiting),'count':r.tries,'value':json.loads(last.value) if r.waiting and last else [],'comment':last.comment if last else ''}})
-    return page(request,'reviews.html',cards=cards)
+        cards.append({'review':{'id':r.id,'stage':r.stage,'tries':r.tries},'item':Item(**json.loads(r.snapshot)).public(),'state':{'done':bool(r.waiting),'count':1 if r.waiting else r.tries,'correct':None if r.waiting else 0 if r.tries else None,'value':json.loads(last.value) if r.waiting and last else [],'comment':last.comment if last else ''}})
+    recent=db.execute(select(ReviewAttempt,Review).join(Review,ReviewAttempt.review_id==Review.id).where(Review.user_id==u.id).order_by(ReviewAttempt.id.desc()).limit(20)).all()
+    history=[{'text':Item(**json.loads(r.snapshot)).text,'correct':a.correct,'comment':a.comment,'date':a.created[:10]} for a,r in recent]
+    return page(request,'reviews.html',cards=cards,history=history)
 
 @app.post('/api/review/{review_id}',dependencies=[Depends(csrf)])
-async def review_answer(review_id:int,request:Request,u=Depends(student),db=Depends(db_session)):
+async def review_answer(review_id:int,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
     data=await request.json(); values=data.get('values')
-    if not isinstance(values,list) or not values or any(not isinstance(v,str) or not v.strip() or len(v)>3000 for v in values): raise HTTPException(422,'Заполни ответ')
+    if not isinstance(values,list) or not 1<=len(values)<=10 or any(not isinstance(v,str) or not v.strip() or len(v)>3000 for v in values): raise HTTPException(422,'Заполни ответ')
     lock(db); r=db.get(Review,review_id)
     if not r or r.user_id!=u.id: raise HTTPException(404,'Повторение не найдено')
     if r.closed or r.waiting or r.due>today().isoformat(): raise HTTPException(409,'Этот пункт уже повторён')
@@ -283,15 +290,15 @@ async def review_answer(review_id:int,request:Request,u=Depends(student),db=Depe
     return response
 
 @app.get('/help/{task_id}')
-def help_page(task_id:str,request:Request,u=Depends(student),db=Depends(db_session)):
+def help_page(task_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function")):
     entry=lookup()[1].get(task_id)
     if not entry: raise HTTPException(404,'Задание не найдено')
     day,task=entry; lesson_access(db,u.id,day.id)
     messages=list(db.scalars(select(Chat).where(Chat.user_id==u.id,Chat.task_id==task_id).order_by(Chat.id)))
-    return page(request,'help.html',day={'id':day.id,'title':day.title},task={'id':task.id,'number':task.number,'text':student_task_text(task)},messages=messages,connected=bool(__import__('os').getenv('OPENAI_API_KEY')))
+    return page(request,'help.html',day={'id':day.id,'title':day.title},task={'id':task.id,'number':task.number,'text':student_task_text(task)},messages=messages,connected=bool(__import__('os').getenv('OPENAI_API_KEY')),limit=config.AI_DAILY_LIMIT)
 
 @app.post('/api/help/{task_id}',dependencies=[Depends(csrf)])
-def help_message(task_id:str,request:Request,u=Depends(student),db=Depends(db_session),payload:dict=None):
+def help_message(task_id:str,request:Request,u=Depends(student),db=Depends(db_session,scope="function"),payload:dict=None):
     # JSON body is bound independently from cookies; the key stays on the server.
     entry=lookup()[1].get(task_id)
     if not entry: raise HTTPException(404,'Задание не найдено')
@@ -303,8 +310,8 @@ def help_message(task_id:str,request:Request,u=Depends(student),db=Depends(db_se
     db.add(Chat(user_id=u.id,task_id=task_id,role='user',text=value,date=today().isoformat())); db.commit()
     messages=list(db.scalars(select(Chat).where(Chat.user_id==u.id,Chat.task_id==task_id).order_by(Chat.id)))
     try: result=explain(day,task,[{'role':m.role,'content':m.text} for m in messages])
-    except Exception:
-        logging.exception('OpenAI request failed'); result='ИИ-помощник сейчас недоступен. Напиши репетитору или попробуй позже.'
+    except Exception as exc:
+        logging.warning('OpenAI request failed (%s)',type(exc).__name__); result='ИИ-помощник сейчас недоступен. Напиши репетитору или попробуй позже.'
     db.add(Chat(user_id=u.id,task_id=task_id,role='assistant',text=result,date=today().isoformat()))
     return {'message':result}
 
@@ -317,13 +324,13 @@ def pdf(month:str,filename:str,u=Depends(user)):
     return FileResponse(matches[0],media_type='application/pdf')
 
 @app.get('/tutor')
-def tutor_index(request:Request,u=Depends(tutor),db=Depends(db_session)):
+def tutor_index(request:Request,u=Depends(tutor),db=Depends(db_session,scope="function")):
     pupils=list(db.scalars(select(User).where(User.tutor_id==u.id,User.role=='student')))
     cards=[{'student':p,'p':progress(db,p.id)} for p in pupils]
     return page(request,'tutor.html',cards=cards)
 
 @app.post('/tutor/students',dependencies=[Depends(csrf)])
-async def add_student(request:Request,u=Depends(tutor),db=Depends(db_session)):
+async def add_student(request:Request,u=Depends(tutor),db=Depends(db_session,scope="function")):
     f=await request.form(); login=str(f.get('login','')).strip(); name=str(f.get('name','')).strip()
     if not name or len(name)>100 or not __import__('re').fullmatch(r'[A-Za-z0-9_.-]{3,80}',login): raise HTTPException(422,'Имя до 100 символов; логин — 3–80 латинских букв, цифр, точек или дефисов')
     try: encoded=hash_password(str(f.get('password','')))
@@ -333,15 +340,17 @@ async def add_student(request:Request,u=Depends(tutor),db=Depends(db_session)):
     return RedirectResponse('/tutor/student/'+str(p.id),status_code=303)
 
 @app.get('/tutor/student/{uid}')
-def pupil_page(uid:int,request:Request,u=Depends(tutor),db=Depends(db_session),month:str=''):
+def pupil_page(uid:int,request:Request,u=Depends(tutor),db=Depends(db_session,scope="function"),month:str=''):
     pupil=owned_student(db,u.id,uid); p=progress(db,uid,month or None)
-    pdfs=sorted({p.name for p in config.CONTENT_ROOT.glob(p['month']+'_*/'+ '*.pdf') if 'ответ' not in p.name.lower()})
+    source_months={r['day'].month for r in p['rows']} or {p['month']}
+    pdfs=[{'month':month,'name':pdf.name} for month in sorted(source_months) for pdf in sorted(config.CONTENT_ROOT.glob(month+'_*/'+ '*.pdf')) if 'ответ' not in pdf.name.lower()]
     finished=[w for w in p['warmups'] if w.finished]
-    chart=[{'day':w.day_id,'seconds':w.seconds,'errors':w.errors,'label':schedule_for(db,uid)[w.day_id].date[5:]} for w in finished]
-    return page(request,'pupil.html',pupil=pupil,p=p,pdfs=pdfs,chart=chart,months=sorted({d.month for d in catalog().values()}))
+    dates=schedule_for(db,uid); step=max(1,(len(finished)+7)//8)
+    chart=[{'day':w.day_id,'seconds':w.seconds,'errors':w.errors,'label':dates[w.day_id].date[8:10]+'.'+dates[w.day_id].date[5:7],'show_label':n%step==0 or n==len(finished)-1} for n,w in enumerate(finished)]
+    return page(request,'pupil.html',pupil=pupil,p=p,pdfs=pdfs,chart=chart,months=month_choices(db,uid))
 
 @app.get('/tutor/student/{uid}/day/{day_id}')
-def pupil_day(uid:int,day_id:str,request:Request,u=Depends(tutor),db=Depends(db_session)):
+def pupil_day(uid:int,day_id:str,request:Request,u=Depends(tutor),db=Depends(db_session,scope="function")):
     pupil=owned_student(db,u.id,uid); day=catalog().get(day_id)
     if not day: raise HTTPException(404,'День не найден')
     attempts=attempts_for(db,uid,day_id)
@@ -356,7 +365,7 @@ def pupil_day(uid:int,day_id:str,request:Request,u=Depends(tutor),db=Depends(db_
     return page(request,'pupil_day.html',pupil=pupil,day=day,attempts=attempts,photos=photos,messages=messages,log=log,reviews=reviews,review_attempts=review_attempts)
 
 @app.post('/tutor/attempt/{aid}',dependencies=[Depends(csrf)])
-async def mark_attempt(aid:int,request:Request,u=Depends(tutor),db=Depends(db_session)):
+async def mark_attempt(aid:int,request:Request,u=Depends(tutor),db=Depends(db_session,scope="function")):
     f=await request.form(); a=db.get(Attempt,aid)
     if not a: raise HTTPException(404,'Ответ не найден')
     owned_student(db,u.id,a.user_id)
@@ -369,7 +378,7 @@ async def mark_attempt(aid:int,request:Request,u=Depends(tutor),db=Depends(db_se
 
 
 @app.post('/tutor/review-attempt/{aid}',dependencies=[Depends(csrf)])
-async def mark_review_attempt(aid:int,request:Request,u=Depends(tutor),db=Depends(db_session)):
+async def mark_review_attempt(aid:int,request:Request,u=Depends(tutor),db=Depends(db_session,scope="function")):
     f=await request.form(); a=db.get(ReviewAttempt,aid)
     if not a: raise HTTPException(404,'Повторение не найдено')
     r=db.get(Review,a.review_id); owned_student(db,u.id,r.user_id)
@@ -381,7 +390,7 @@ async def mark_review_attempt(aid:int,request:Request,u=Depends(tutor),db=Depend
     return RedirectResponse(f'/tutor/student/{r.user_id}/day/{day_id}#review-history',status_code=303)
 
 @app.post('/tutor/student/{uid}/schedule/{day_id}',dependencies=[Depends(csrf)])
-async def change_schedule(uid:int,day_id:str,request:Request,u=Depends(tutor),db=Depends(db_session)):
+async def change_schedule(uid:int,day_id:str,request:Request,u=Depends(tutor),db=Depends(db_session,scope="function")):
     owned_student(db,u.id,uid); f=await request.form(); s=schedule_for(db,uid).get(day_id)
     if not s: raise HTTPException(404,'День не найден')
     try: when=date.fromisoformat(str(f.get('date','')))
@@ -392,16 +401,21 @@ async def change_schedule(uid:int,day_id:str,request:Request,u=Depends(tutor),db
     return RedirectResponse('/tutor/student/'+str(uid)+'#schedule',status_code=303)
 
 @app.get('/tutor/student/{uid}/export.csv')
-def export_csv(uid:int,u=Depends(tutor),db=Depends(db_session)):
-    owned_student(db,u.id,uid); p=progress(db,uid)
+def export_csv(uid:int,u=Depends(tutor),db=Depends(db_session,scope="function"),month:str=''):
+    owned_student(db,u.id,uid)
+    months=[month] if month else month_choices(db,uid)
+    records=[progress(db,uid,m) for m in months]
+    rows=[r for p in records for r in p['rows']]
+    attempts=list(db.scalars(select(Attempt).where(Attempt.user_id==uid)))
+    warmups=list(db.scalars(select(Warmup).where(Warmup.user_id==uid)))
     out=io.StringIO(); writer=csv.writer(out,delimiter=';')
     writer.writerow(['date','day','status','minutes','auto_minutes','feeling','reflection','first_correct','first_total','warmup_seconds','warmup_errors'])
     def cell(v):
-        v=str(v or '')
-        return "'"+v if v[:1] in ('=','+','-','@','\t','\r') else v
-    for r in p['rows']:
-        log=r['log']; first=[a for a in p['attempts'] if a.day_id==r['day'].id and a.number==1 and a.correct is not None]
-        warm=[w for w in p['warmups'] if w.day_id==r['day'].id and w.finished]
+        v=str(v if v is not None else '')
+        return "'"+v if v.lstrip()[:1] in ('=','+','-','@','\t','\r') else v
+    for r in rows:
+        log=r['log']; first=[a for a in attempts if a.day_id==r['day'].id and a.number==1 and a.correct is not None]
+        warm=[w for w in warmups if w.day_id==r['day'].id and w.finished]
         writer.writerow([cell(v) for v in [r['schedule'].date,r['day'].title,r['status'],log.minutes if log else '',log.auto_minutes if log else '',log.feeling if log else '',log.reflection if log else '',sum(a.correct for a in first),len(first),sum(w.seconds for w in warm),sum(w.errors for w in warm)]])
     return Response('\ufeff'+out.getvalue(),media_type='text/csv; charset=utf-8',headers={'Content-Disposition':f'attachment; filename="journal-{uid}.csv"'})
 

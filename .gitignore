@@ -7,3 +7,5 @@ __pycache__/
 *.sqlite*
 node_modules/
 qa/*.json
+backups-export/
+*.tgz

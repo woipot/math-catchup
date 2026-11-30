@@ -181,3 +181,38 @@ def test_backup_and_restore(client,tmp_path,monkeypatch):
     with sqlite3.connect(target) as db: assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
     for n in range(35): (DATA/'backups'/f'math-2000-01-{n:02}.sqlite3').write_bytes(target.read_bytes())
     backup.backup();assert len(list((DATA/'backups').glob('math-*.sqlite3')))==30
+
+
+def test_manual_mistake_can_be_repeated_and_reviewed(client):
+    from app.db import ReviewAttempt
+    token=login_as(client);iid=DAY+'-t5-iи'
+    post(client,token,'/api/item/'+iid,['Пока не знаю.'])
+    with Session() as db: aid=db.scalar(select(Attempt).where(Attempt.item_id==iid)).id
+    client.post('/logout',data={'csrf':token});token=login_as(client,'tutor')
+    assert client.post('/tutor/attempt/'+str(aid),data={'csrf':token,'correct':'0','comment':'Вспомни, что получается при умножении на ноль.'},follow_redirects=False).status_code==303
+    with Session.begin() as db:
+        r=db.scalar(select(Review).where(Review.item_id==iid));rid=r.id;r.due=today().isoformat()
+    client.post('/logout',data={'csrf':token});token=login_as(client)
+    response=post(client,token,f'/api/review/{rid}',['При умножении на ноль всегда ноль.'])
+    assert response.json()=={'correct':None,'done':True}
+    assert post(client,token,f'/api/review/{rid}',['Дубль']).status_code==409
+    with Session() as db: raid=db.scalar(select(ReviewAttempt).where(ReviewAttempt.review_id==rid)).id
+    client.post('/logout',data={'csrf':token});token=login_as(client,'tutor')
+    assert client.post('/tutor/review-attempt/'+str(raid),data={'csrf':token,'correct':'1','comment':'Теперь всё понятно.'},follow_redirects=False).status_code==303
+    with Session() as db:
+        r=db.get(Review,rid);assert r.waiting==0 and r.stage==1 and r.due==(today()+timedelta(days=7)).isoformat()
+    client.post('/logout',data={'csrf':token});login_as(client)
+    assert 'Теперь всё понятно.' in client.get('/reviews').text
+
+
+def test_rescheduled_day_appears_in_its_calendar_month(client):
+    token=login_as(client,'tutor')
+    response=client.post('/tutor/student/2/schedule/'+DAY,data={'csrf':token,'date':'2027-01-03','access':'open'},follow_redirects=False)
+    assert response.status_code==303
+    response=client.get('/tutor/student/2?month=2027-01')
+    assert response.status_code==200 and '/day/'+DAY in response.text
+    from app.config import CONTENT_ROOT
+    if any(CONTENT_ROOT.glob('2026-12_*/*_ученик.pdf')): assert '/pdf/2026-12/' in response.text
+    client.post('/logout',data={'csrf':token});login_as(client)
+    response=client.get('/today?month=2027-01')
+    assert response.status_code==200 and '/day/'+DAY in response.text

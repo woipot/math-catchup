@@ -1,0 +1,122 @@
+[
+  {
+    "name": "login",
+    "width": 390,
+    "scroll": 390,
+    "over": []
+  },
+  {
+    "name": "today",
+    "width": 390,
+    "scroll": 390,
+    "over": []
+  },
+  {
+    "name": "day",
+    "width": 390,
+    "scroll": 390,
+    "over": []
+  },
+  {
+    "name": "written",
+    "width": 390,
+    "scroll": 390,
+    "over": []
+  },
+  {
+    "name": "trainer",
+    "width": 390,
+    "scroll": 390,
+    "over": []
+  },
+  {
+    "name": "tutor",
+    "width": 390,
+    "scroll": 390,
+    "over": []
+  },
+  {
+    "name": "pupil",
+    "width": 390,
+    "scroll": 390,
+    "over": []
+  },
+  {
+    "name": "pupil-day",
+    "width": 390,
+    "scroll": 390,
+    "over": []
+  },
+  {
+    "name": "reviews",
+    "width": 390,
+    "scroll": 390,
+    "over": []
+  },
+  {
+    "name": "help",
+    "width": 390,
+    "scroll": 390,
+    "over": []
+  },
+  {
+    "name": "login",
+    "width": 1280,
+    "scroll": 1280,
+    "over": []
+  },
+  {
+    "name": "today",
+    "width": 1280,
+    "scroll": 1280,
+    "over": []
+  },
+  {
+    "name": "day",
+    "width": 1280,
+    "scroll": 1280,
+    "over": []
+  },
+  {
+    "name": "written",
+    "width": 1280,
+    "scroll": 1280,
+    "over": []
+  },
+  {
+    "name": "trainer",
+    "width": 1280,
+    "scroll": 1280,
+    "over": []
+  },
+  {
+    "name": "tutor",
+    "width": 1280,
+    "scroll": 1280,
+    "over": []
+  },
+  {
+    "name": "pupil",
+    "width": 1280,
+    "scroll": 1280,
+    "over": []
+  },
+  {
+    "name": "pupil-day",
+    "width": 1280,
+    "scroll": 1280,
+    "over": []
+  },
+  {
+    "name": "reviews",
+    "width": 1280,
+    "scroll": 1280,
+    "over": []
+  },
+  {
+    "name": "help",
+    "width": 1280,
+    "scroll": 1280,
+    "over": []
+  }
+]

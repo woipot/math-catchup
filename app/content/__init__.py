@@ -250,6 +250,7 @@ def compile_day(month,week,day,when,source):
                     a=answers.get(label,'') if ap else (b.answer if len(qp)==1 else '')
                     if not a and label.isdigit(): a=all_answers.get(label,'')
                     task.items.append(make_item(tid,label,q,a,intro,topic))
+            task.warmup=bool(task.warmup and (task.table or tokens))
             blocks.append({'kind':'task','task':task})
         if blocks: sections.append({'title':s.title,'blocks':blocks})
     return Lesson(dayid,month,week,day.number,day.title,when.isoformat(),sections,day.tutor,source)
