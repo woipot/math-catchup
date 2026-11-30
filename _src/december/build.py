@@ -22,7 +22,7 @@ if __name__=='__main__' and not __import__('os').getenv('PDF_CONTAINER') and Pat
     if not python.exists(): raise SystemExit('Create _src/.venv and install requirements.txt first.')
     os.execv(str(python),[str(python),str(Path(__file__).resolve()),*sys.argv[1:]])
 
-from model import read_week
+from model import read_week,day_page_range
 from render import document,student_body,answers_body
 from verify import verify_week
 
@@ -59,7 +59,7 @@ def chrome(html_path,pdf_path=None):
         return result.stdout
 
 
-def render_pdf(pdf_path,output_dir):
+def render_pdf(pdf_path,output_dir,scale=1.7):
     import pypdfium2 as pdfium
     output_dir.mkdir(parents=True,exist_ok=True)
     for old in output_dir.glob('page-*.png'): old.unlink()
@@ -72,12 +72,32 @@ def render_pdf(pdf_path,output_dir):
             textpage=page.get_textpage()
             text=textpage.get_text_range()
             if len(text.strip())<90: raise ValueError('Empty or almost empty PDF page '+str(index+1))
-            bitmap=page.render(scale=1.7)
+            bitmap=page.render(scale=scale)
             target=output_dir/f'page-{index+1:02}.png'
             bitmap.to_pil().save(target)
             pages.append({'number':index+1,'text':text,'png':str(target.relative_to(ROOT))})
             textpage.close(); bitmap.close(); page.close()
     return pages
+
+
+def audit_student_text(text):
+    forbidden=('Репетитору','Исходный ответ','пропуска-строки','сетка 4 колонки','клетчатые места','на пункт)')
+    normalized=' '.join(text.split())
+    for phrase in forbidden:
+        if phrase in normalized:
+            raise ValueError('Service / teacher-only text in student PDF: '+phrase)
+
+
+def audit_student_layout(week,layout):
+    """Bind geometry checks to source examples/tables, so an omitted block also fails."""
+    checks=layout['checks']
+    blocks=[b for day in week.days for section in day.sections for b in section.blocks]
+    expected_tables=sum(len(re.findall(r'^\|(?:\s*:?-{3,}:?\s*\|)+\s*$',b.text,re.M)) for b in blocks)
+    expected_samples=sum(b.text.count('(образец)')+len(re.findall(r'^Образец:',b.text,re.M)) for b in blocks)
+    expected_topics=sum(b.kind=='theory' for b in blocks)
+    for kind,expected in [('tables',expected_tables),('samples',expected_samples),('theory_topics',expected_topics)]:
+        if len(checks[kind])!=expected:
+            raise ValueError(f'Missing / duplicated {kind}: {len(checks[kind])} vs {expected}')
 
 
 def build(config,html_only=False):
@@ -112,6 +132,7 @@ def build(config,html_only=False):
         layout_path.parent.mkdir(parents=True,exist_ok=True)
         layout_path.write_text(json.dumps(layout,ensure_ascii=False,indent=2),encoding='utf-8')
         if layout['errors']: raise ValueError('Layout errors: '+json.dumps(layout['errors'],ensure_ascii=False))
+        if kind in ('ученик','каникулы'): audit_student_layout(render_week,layout)
         if kind=='ответы' and not 1<=len(layout['pages'])<=3:
             raise ValueError('Answer PDF must have 1–3 pages')
         pdf_path=source.parent/(stem+'.pdf')
@@ -123,11 +144,12 @@ def build(config,html_only=False):
         if len(pages)!=len(layout['pages']): raise ValueError('HTML / PDF page count differs')
         text='\n'.join(p['text'] for p in pages)
         if kind in ('ученик','каникулы'):
-            if 'Репетитору' in text or 'Исходный ответ' in text: raise ValueError('Teacher-only content in student PDF')
-            if (kind=='ученик' and 'Правило' not in text) or 'Начал:' not in text: raise ValueError('Missing student text')
+            audit_student_text(text)
+            if (kind=='ученик' and not any(word in text for word in ('Правило','Теория'))) or 'Начал:' not in text: raise ValueError('Missing student text')
             for d in render_week.days:
                 count=sum(p.get('day')==str(d.number) for p in layout['pages'])
-                if not (count==1 if kind=='каникулы' else 2<=count<=3): raise ValueError('Wrong day page count')
+                minimum,maximum=day_page_range(d,render_config)
+                if not minimum<=count<=maximum: raise ValueError('Wrong day page count')
                 expected=[b.number for s in d.sections for b in s.blocks if b.kind=='task']
                 actual=[n for p in layout['pages'] if p.get('day')==str(d.number) for n in p['tasks']]
                 if actual!=expected: raise ValueError('Missing, duplicated or reordered exercise in student PDF')
@@ -148,7 +170,7 @@ def build(config,html_only=False):
     for discrepancy in audit['discrepancies']: print(json.dumps(discrepancy,ensure_ascii=False),flush=True)
 
 
-def build_days(config,html_only=False):
+def build_days(config,html_only=False,selected_day=None):
     """Render the same day units/seed/layout as the weekly student PDF, no cover."""
     source=(ROOT/config['source']).resolve()
     before=hashlib.sha256(source.read_bytes()).hexdigest()
@@ -156,6 +178,9 @@ def build_days(config,html_only=False):
     _,audit=verify_week(week,config)
     jobs=[(day,config) for day in week.days]
     jobs.extend((day,config['holiday_config']) for day in week.holidays)
+    if selected_day is not None:
+        jobs=[(day,settings) for day,settings in jobs if day.number==selected_day and not day.holiday]
+        if not jobs: raise ValueError('No matching day '+str(selected_day))
     output=source.parent/'Дни'; output.mkdir(exist_ok=True)
     qa=HERE/'qa'/'days'; qa.mkdir(parents=True,exist_ok=True)
     artifacts=HERE/'artifacts'/'days'; artifacts.mkdir(parents=True,exist_ok=True)
@@ -173,14 +198,16 @@ def build_days(config,html_only=False):
         if not match: raise ValueError('Chrome did not return day layout audit')
         layout=json.loads(html.unescape(match[1]))
         if layout['errors']: raise ValueError(name+': '+json.dumps(layout['errors'],ensure_ascii=False))
+        audit_student_layout(single,layout)
         expected=[b.number for s in day.sections for b in s.blocks if b.kind=='task']
         actual=[n for p in layout['pages'] for n in p['tasks']]
         if actual!=expected: raise ValueError(name+': missing, duplicated or reordered task')
         path=output/(name+'.pdf'); chrome(html_path,path)
-        pages=render_pdf(path,qa/name)
+        png_dir=HERE/'qa'/'n1d1' if config['number']==1 and day.number==1 else qa/name
+        pages=render_pdf(path,png_dir,scale=1.3 if png_dir.name=='n1d1' else 1.7)
         if len(pages)!=len(layout['pages']): raise ValueError(name+': HTML / PDF page count differs')
         text='\n'.join(p['text'] for p in pages)
-        if 'Репетитору' in text or 'Исходный ответ' in text: raise ValueError('Teacher text in day PDF')
+        audit_student_text(text)
         if 'Начал:' not in text or 'Сегодня было:' not in text: raise ValueError('Day header or assessment missing')
         (qa/(name+'.json')).write_text(json.dumps({'source_sha256':before,'layout':layout,'pages':pages,'audit':audit},ensure_ascii=False,indent=2),encoding='utf-8')
         print(f'Дни/{name}.pdf: {len(pages)} pages; all tasks preserved, no cover',flush=True)
@@ -194,14 +221,16 @@ def main():
     group.add_argument('--week',type=int,help='number of a registered data/weekN.py file')
     group.add_argument('--all',action='store_true',help='build every data/week*.py registration')
     group.add_argument('--days',action='store_true',help='build student PDF for every day, without week covers')
+    parser.add_argument('--day',type=int,help='with --week N, build only the selected student day PDF')
     parser.add_argument('--html-only',action='store_true',help='audit all answers and prepare every HTML without running Chrome')
     args=parser.parse_args()
+    if args.day is not None and args.week is None: parser.error('--day requires --week')
     configs=[load_config(p) for p in sorted((HERE/'data').glob('week*.py'))]
     if not args.all and not args.days: configs=[c for c in configs if c['number']==args.week]
     if not configs: parser.error('No matching week data registered')
     for config in sorted(configs,key=lambda c:c['number']):
-        if not args.days: build(config,args.html_only)
-        if args.days or args.all: build_days(config,args.html_only)
+        if not args.days and args.day is None: build(config,args.html_only)
+        if args.days or args.all or args.day is not None: build_days(config,args.html_only,args.day)
 
 
 if __name__=='__main__':

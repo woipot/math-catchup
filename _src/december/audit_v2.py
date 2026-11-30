@@ -227,9 +227,13 @@ def verify_v2(week,config):
                 else:
                     value=task.answer
                     policy=POLICIES.get(key)
-                    proof=proofs(key,task)
+                    proof=None if week.number==1 and day.number==1 else proofs(key,task)
                     _,qp=parts(task.text);_,ap=parts(task.answer)
-                    if policy:
+                    if week.number==1 and day.number==1:
+                        from audit_day_one import audit_task
+                        computed,pilot_issues=audit_task(task)
+                        issues+=pilot_issues;method='new-format independent model / worked examples'
+                    elif policy:
                         actual,expected=policy_values(task,*policy)
                         computed=list(map(fmt,expected));method='independent word/quantity model'
                         if actual!=expected:issues.append('Вычислено '+str(expected)+', в источнике '+str(actual))

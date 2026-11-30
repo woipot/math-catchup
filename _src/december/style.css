@@ -138,3 +138,34 @@ sup,sub { font-size:75%; line-height:0; }
 .work-rules { margin-top:14px; padding:10px 14px; }
 .cover h2 { margin-top:18px; }
 .cover li { padding:3px 0; }
+
+/* Textbook topics and source-authored task tables. Each is a pagination unit. */
+.theory-topic { font-size:14px; line-height:1.48; margin:0 0 15px; break-inside:avoid; }
+.theory-topic h3 { font-size:14.5px; font-weight:700; margin:0 0 7px; }
+.theory-topic p { margin:6px 0; }
+.theory-topic b { white-space:nowrap; }
+.theory-topic em { color:#596168; }
+.theory-list { padding-left:20px; margin:7px 0; }
+.theory-list li { padding:2px 0; }
+.theory-figure { display:flex; gap:18px; align-items:center; margin:11px 0; }
+.theory-figure svg { flex:0 0 auto; }
+.theory-figure figcaption { color:#485159; }
+.source-table { border-collapse:collapse; table-layout:auto; width:100%; margin:9px 0 13px; break-inside:avoid; }
+.source-table th,.source-table td { border:1px solid #a0a7ad; padding:7px 9px; height:32px; vertical-align:middle; }
+.source-table th { background:#e9edef; font-size:12px; font-weight:600; text-align:left; }
+.source-table td { font-size:13px; }
+.source-table .answer-cell { min-width:58px; }
+.source-table .sample-row td { background:#f1f2f3; color:#5b6369; font-style:italic; }
+.sample-label { display:block; font:10px Arial,sans-serif; color:#636b71; margin-top:3px; }
+.source-table svg { display:inline-block; width:auto; height:auto; max-width:none; vertical-align:middle; }
+.source-table td:has(svg) { white-space:nowrap; }
+.source-table svg { zoom:.75; }
+.worked-sample { background:#f2f3f4; border:1px dashed #a2aab0; padding:8px 10px; margin:0 0 11px; font-style:italic; color:#5b6369; break-inside:avoid; }
+.worked-sample b { font-style:normal; }
+.nowrap-item .item-text { white-space:nowrap; }
+.answer-expression { white-space:nowrap; }
+.nowrap-item .blank { width:48px; }
+.nowrap-item .blank.long { width:100px; }
+.task > p { margin:6px 0; }
+.solution { margin-top:8px; }
+.solution b { font-size:12px; font-weight:500; }

@@ -3,7 +3,7 @@ from pathlib import Path
 import html
 import re
 from generators import generate
-from model import parts,item_label,math_markup
+from model import parts,item_label,math_markup,markdown_table,day_page_range
 from specials import special, multiplication_table, work_table
 
 
@@ -21,10 +21,69 @@ def inline(text,filled=False,notebook=False):
             continue
         piece=math_markup(html.escape(piece.replace('×','·')))
         piece=re.sub(r'\*\*(.+?)\*\*',r'<b>\1</b>',piece)
+        piece=re.sub(r'(?<!\*)\*([^*]+)\*(?!\*)',r'<em>\1</em>',piece)
         piece=re.sub(r'([vS])([₀₁₂₃₄₅₆₇₈₉]+)',lambda m:m[1]+'<sub>'+m[2].translate(str.maketrans('₀₁₂₃₄₅₆₇₈₉','0123456789'))+'</sub>',piece)
-        piece=re.sub(r'_{2,}',lambda m:'<span class="blank'+(' short' if len(m[0])==2 else '')+'"></span>',piece)
+        piece=re.sub(r'_{2,}(?:\s*[·:=]\s*_{2,})+',r'<span class="answer-expression">\g<0></span>',piece)
+        piece=re.sub(r'_{2,}',lambda m:'<span class="blank'+(' short' if len(m[0])==2 else ' long' if len(m[0])>=6 else '')+'"></span>',piece)
         result.append(piece)
     return ''.join(result)
+
+
+def source_table(text):
+    headers, rows = markdown_table(text)
+    result = '<table class="source-table"><thead><tr>' + ''.join('<th scope="col">'+inline(c)+'</th>' for c in headers) + '</tr></thead><tbody>'
+    for row in rows:
+        sample = any('(образец)' in c.lower() for c in row)
+        result += '<tr'+(' class="sample-row"' if sample else '')+'>'
+        for cell in row:
+            value = inline(re.sub(r'\s*\(образец\)', '', cell, flags=re.I))
+            if '(образец)' in cell.lower():
+                value += '<small class="sample-label">образец</small>'
+            result += '<td'+(' class="answer-cell"' if not cell else '')+'>'+value+'</td>'
+        result += '</tr>'
+    return result + '</tbody></table>'
+
+
+def prose(text, notebook=False):
+    """Render source paragraphs, tables, examples and labelled writing space as blocks."""
+    result=[]
+    rows=text.splitlines()
+    i=0
+    while i<len(rows):
+        line=rows[i].strip(); i+=1
+        if not line: continue
+        if line.startswith('|'):
+            table=[line]
+            while i<len(rows) and rows[i].strip().startswith('|'):
+                table.append(rows[i]); i+=1
+            result.append(source_table('\n'.join(table)))
+        elif line.startswith('Образец:'):
+            result.append('<div class="worked-sample"><b>Образец:</b> '+inline(line.split(':',1)[1].strip(),notebook=notebook)+'</div>')
+        elif line.startswith('Решение:'):
+            result.append('<div class="solution"><b>Решение:</b>'+inline(line.split(':',1)[1].strip(),notebook=notebook)+'</div>')
+        elif line.startswith('· '):
+            bullets=[line[2:]]
+            while i<len(rows) and rows[i].startswith('· '):
+                bullets.append(rows[i][2:]); i+=1
+            result.append('<ul class="theory-list">'+''.join('<li>'+inline(b)+'</li>' for b in bullets)+'</ul>')
+        elif re.match(r'`?\[ТОЧКИ[^\]]+\]`?',line):
+            token=re.match(r'`?(\[ТОЧКИ[^\]]+\])`?\s*(.*)',line)
+            result.append('<figure class="theory-figure">'+special(token[1])+'<figcaption>'+inline(token[2])+'</figcaption></figure>')
+        elif re.match(r'`?\[',line):
+            result.append(inline(line,notebook=notebook))
+        else:
+            result.append('<p>'+inline(line,notebook=notebook)+'</p>')
+    return ''.join(result)
+
+
+def theory(block):
+    return '<div class="theory-topic">'+('<h3>'+inline(block.label)+'</h3>' if block.label else '')+prose(block.text)+'</div>'
+
+
+def student_text(text):
+    # Editorial layout hints belong in the renderer, never on the student's sheet.
+    text=re.sub(r'\([^()]*\b(?:пропуска-строки|сетка 4 колонки|клетчатые места|на пункт)[^()]*\)', '', text)
+    return text
 
 
 def lines(count):
@@ -54,20 +113,25 @@ def box(block,notebook=False):
 def task_html(day,task,config):
     hints=config.get('task_layout',{}).get((day.number,task.number),{})
     notebook=config.get('notebook',False)
-    text=re.sub(r'\n(?:Строка(?: внизу)?|Внизу):.*','',task.text)
+    text=student_text(re.sub(r'\n(?:Строка(?: внизу)?|Внизу):.*','',task.text))
     text=re.sub(r'\n\(под каждой картинкой[^\n]*','',text)
     score=re.search(r'Правильно:.*?из (\d+)',task.text)
     points=re.search(r'Баллы:.*?Всего ___ /\d+',task.text)
     if notebook:
         text=re.sub(r'\n(?:Строка|Внизу):.*','',text)
+    samples=[line for line in text.splitlines() if line.startswith('Образец:')]
+    text='\n'.join(line for line in text.splitlines() if not line.startswith('Образец:'))
     def handwriting(value,label=''):
         count=hints.get('item_lines',{}).get(label,hints.get('lines',0))
         if not count and '[ЛИНИИ' not in value:
-            specified=re.search(r'по (\d+) лини[ия]',text)
+            specified=re.search(r'по (\d+) лини[ия]',task.text)
             if specified: count=int(specified[1])
         return lines(count)
     tokens=re.findall(r'\[ГЕН[^\]]+\]',text)
-    if 'Таблица квадратов' in text:
+    if any(line.startswith('|') for line in text.splitlines()):
+        intro, remainder=text.split('\n',1)
+        body=prose(remainder,notebook)
+    elif 'Таблица квадратов' in text:
         intro=text.split('—')[0]+' — заполни.'
         body='<table class="squares-table"><tr><th>n</th>'+''.join(f'<th>{n}</th>' for n in range(1,16))+'</tr><tr><th>n<sup>2</sup></th>'+''.join('<td></td>' for _ in range(15))+'</tr></table>'
     elif hints.get('table'):
@@ -103,20 +167,22 @@ def task_html(day,task,config):
         intro,items=parts(text)
         if not items:
             # Put standalone diagrams on their own line, never inside a paragraph.
-            intro=re.split(r'`?\[',text,1)[0].strip()
-            body=inline(text[len(intro):],notebook=notebook).replace('\n','<br>')+handwriting(text)
+            intro=re.split(r'\n|`?\[',text,1)[0].strip()
+            body=prose(text[len(intro):],notebook)+handwriting(text)
         else:
             body=''
             columns=hints.get('columns')
             if not columns:
-                columns=4 if 'сетка 4 колонки' in intro else (2 if any(len(v)>60 for _,v in items) else 3)
+                columns=4 if 'сетка 4 колонки' in task.text else (2 if any(len(v)>60 for _,v in items) else 3)
             grid=[]
             for label,value in items:
                 # A long explanatory item gets a full-width row, but stays in the task.
                 wide=len(value)>110 and not any(t in value for t in ('ТОЧКИ','ПРЯМОУГОЛЬНИК'))
-                cls='item diagram-item' if any(t in value for t in ('ТОЧКИ','ПРЯМОУГОЛЬНИК')) else 'item'
+                nowrap='__' in value and not any(t in value for t in ('[','\n'))
+                wide=wide or (nowrap and len(value)>32)
+                cls='item diagram-item' if any(t in value for t in ('ТОЧКИ','ПРЯМОУГОЛЬНИК')) else ('item nowrap-item' if nowrap else 'item')
                 tag='div' if notebook else 'span'
-                item=f'<div class="{cls}"'+(' style="grid-column:1/-1"' if wide else '')+'><'+tag+' class="item-text"><span class="item-label">'+label+')</span> '
+                item=f'<div class="{cls}"'+(' style="grid-column:1/-1"' if wide else '')+'><'+tag+' class="item-text"'+(' data-nowrap="true"' if nowrap else '')+'><span class="item-label">'+label+')</span> '
                 if '[ТОЧКИ' in value:
                     token=re.search(r'\[ТОЧКИ[^\]]+\]',value)[0]
                     item+=special(token)+'</'+tag+'><div class="dot-response">'
@@ -136,6 +202,7 @@ def task_html(day,task,config):
         if score:
             body+='<div class="score">Правильно: <span class="blank short"></span> из '+score[1]+'</div>'
     if points: body+='<div class="score">'+inline(points[0])+'</div>'
+    body=''.join(prose(sample,notebook) for sample in samples)+body
     return f'<div class="task" data-task="{task.number}"><div class="task-title"><strong>{task.number}.</strong> '+inline(intro)+'</div>'+body+'</div>'
 
 
@@ -170,6 +237,9 @@ def student_body(week,config):
             if section.title: pending+=section_title(section.title)
             for bi,block in enumerate(section.blocks):
                 if block.kind!='task':
+                    if block.kind=='theory':
+                        units.append('<div class="unit theory-unit">'+pending+theory(block)+'</div>');pending=''
+                        continue
                     paired=day.number in config.get('parallel_examples',[]) and block.kind=='example'
                     if paired and (bi==0 or section.blocks[bi-1].kind!='example'):
                         pending+='<div class="examples-pair">'
@@ -192,7 +262,8 @@ def student_body(week,config):
         if (day.number in config.get('scores',{})):
             units[-1]=units[-1][:-6]+'<div class="score">'+inline(config['scores'][day.number])+'</div></div>'
         units.append('<div class="unit assessment-unit">'+self_assessment()+'</div>')
-        body+=f'<div class="source-day" data-day="{day.number}" data-min="{1 if config.get("holiday") else 2}" data-max="{1 if config.get("holiday") else 3}"><template class="first">'+header(week,day)+'</template><template class="continued">'+header(week,day,True)+'</template>'+''.join(units)+'</div>'
+        minimum,maximum=day_page_range(day,config)
+        body+=f'<div class="source-day" data-day="{day.number}" data-min="{minimum}" data-max="{maximum}"><template class="first">'+header(week,day)+'</template><template class="continued">'+header(week,day,True)+'</template>'+''.join(units)+'</div>'
     return body
 
 
@@ -226,6 +297,11 @@ def answers_body(week,config,answers):
 PAGINATE=r"""
 const contentLimit=987;
 let errors=[];
+function fitItems(content) {
+  for(const item of content.querySelectorAll('.nowrap-item')) {
+    if(item.scrollWidth>item.clientWidth+1) item.style.gridColumn='1 / -1';
+  }
+}
 function newPage(source, continuation) {
   const page=document.createElement('section'); page.className='page day-page'; page.dataset.day=source.dataset.day;
   const content=document.createElement('div'); content.className='page-content';
@@ -242,6 +318,7 @@ for (const source of document.querySelectorAll('.source-day')) {
     if(heights.has(key))return heights.get(key);
     const [p,c]=newPage(source,continued);
     for(const u of units.slice(a,b))c.append(u.cloneNode(true));
+    fitItems(c);
     const h=c.offsetHeight;p.remove();heights.set(key,h);return h;
   }
   let best=null;
@@ -265,6 +342,7 @@ for (const source of document.querySelectorAll('.source-day')) {
   for(const end of best.cuts) {
     const [p,c]=newPage(source,count>0);count++;
     for(const u of units.slice(start,end))c.append(u);start=end;
+    fitItems(c);
   }
   if (count<Number(source.dataset.min||2) || count>Number(source.dataset.max||3)) errors.push('Day '+source.dataset.day+' has '+count+' pages');
 }
@@ -289,21 +367,60 @@ if (sourceAnswers) {
 document.querySelectorAll('.source-day').forEach(x=>x.remove());
 const pages=[...document.querySelectorAll('.page')];
 const report=[];
+const checks={tables:[],nowrap_items:[],blank_expressions:[],samples:[],theory_topics:[]};
 pages.forEach((page,i)=>{
   const content=page.querySelector('.page-content');
   const footer=document.createElement('footer');footer.className='footer';
   footer.innerHTML='<span>Декабрь · Неделя WEEK_NUMBER'+(page.dataset.day?' · День '+page.dataset.day:'')+'</span><span>'+String(i+1).padStart(2,'0')+' / '+String(pages.length).padStart(2,'0')+'</span>';page.append(footer);
   const pr=page.getBoundingClientRect(),fr=footer.getBoundingClientRect(),cr=content.getBoundingClientRect();
   if(cr.bottom>fr.top-5) errors.push('Footer overlap on page '+(i+1));
-  for(const e of page.querySelectorAll('.item,.rule,.example,.answer-row,.tutor,svg,table')) {
+  for(const e of page.querySelectorAll('.item,.rule,.example,.answer-row,.tutor,svg,table,.theory-topic,.worked-sample,.solution')) {
     const r=e.getBoundingClientRect();
     if (r.left<pr.left-1 || r.right>pr.right+1 || r.bottom>fr.top) errors.push('Element outside content on page '+(i+1)+': '+e.className);
     if (e.clientWidth && e.scrollWidth>e.clientWidth+2) errors.push('Horizontal text overflow on page '+(i+1)+': '+e.className);
   }
+  for(const table of page.querySelectorAll('.source-table')) {
+    const tr=table.getBoundingClientRect();
+    const record={page:i+1,day:page.dataset.day,task:table.closest('[data-task]')?.dataset.task||null,width:tr.width,bottom:tr.bottom-pr.top,footer_top:fr.top-pr.top,empty_cells:0,sample_rows:0};
+    for(const cell of table.querySelectorAll('th,td')) {
+      const r=cell.getBoundingClientRect();
+      if(r.left<cr.left-1||r.right>cr.right+1||r.bottom>fr.top-5) errors.push('Clipped table cell on page '+(i+1));
+      if(cell.matches('.answer-cell')) {record.empty_cells++;if(r.height<28)errors.push('Answer cell under 28px on page '+(i+1));}
+      for(const child of cell.querySelectorAll('svg')) {
+        const sr=child.getBoundingClientRect();
+        if(sr.left<r.left||sr.right>r.right||sr.top<r.top||sr.bottom>r.bottom)errors.push('Diagram outside cell on page '+(i+1));
+      }
+    }
+    for(const row of table.querySelectorAll('.sample-row')) {
+      record.sample_rows++;
+      if(!row.querySelector('.sample-label')||getComputedStyle(row.cells[0]).fontStyle!=='italic'||getComputedStyle(row.cells[0]).backgroundColor==='rgba(0, 0, 0, 0)')errors.push('Unmarked table example on page '+(i+1));
+      checks.samples.push({page:i+1,task:record.task,kind:'table'});
+    }
+    checks.tables.push(record);
+  }
+  for(const item of page.querySelectorAll('[data-nowrap],.answer-expression')) {
+    const walker=document.createTreeWalker(item,NodeFilter.SHOW_TEXT);
+    const tops=[];
+    while(walker.nextNode()) {
+      if(!walker.currentNode.textContent.trim())continue;
+      const range=document.createRange();range.selectNodeContents(walker.currentNode);
+      for(const r of range.getClientRects())if(r.width&&r.height&&!tops.some(y=>Math.abs(y-r.top)<2))tops.push(r.top);
+    }
+    const record={page:i+1,day:page.dataset.day,task:item.closest('[data-task]').dataset.task,text:item.textContent.trim(),line_count:tops.length};
+    checks[item.matches('[data-nowrap]')?'nowrap_items':'blank_expressions'].push(record);
+    if(tops.length!==1||getComputedStyle(item).whiteSpace!=='nowrap')errors.push('Split answer item on page '+(i+1)+': '+record.text);
+  }
+  for(const sample of page.querySelectorAll('.worked-sample')) {
+    if(!sample.querySelector('b')||!sample.textContent.startsWith('Образец:'))errors.push('Unmarked worked example on page '+(i+1));
+    checks.samples.push({page:i+1,task:sample.closest('[data-task]').dataset.task,kind:'line'});
+  }
+  for(const topic of page.querySelectorAll('.theory-topic')) {
+    checks.theory_topics.push({page:i+1,heading:topic.querySelector('h3')?.textContent||'вводная строка'});
+  }
   if(i>0 && cr.height<260) errors.push('Nearly empty page '+(i+1));
   report.push({page:i+1,day:page.dataset.day||null,height:Math.round(cr.height),tasks:[...page.querySelectorAll('[data-task]')].map(x=>Number(x.dataset.task)),units:[...page.querySelectorAll('.unit')].map(x=>({task:x.querySelector('[data-task]')?.dataset.task,height:Math.round(x.getBoundingClientRect().height)}))});
 });
-document.getElementById('layout-report').textContent=JSON.stringify({pages:report,errors});
+document.getElementById('layout-report').textContent=JSON.stringify({pages:report,checks,errors});
 document.documentElement.dataset.ready='true';
 """
 

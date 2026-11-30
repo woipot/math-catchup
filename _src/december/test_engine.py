@@ -6,7 +6,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from data.week1 import WEEK
 from generators import generate
-from model import read_week,parts
+from model import read_week,parts,Block
 from specials import column,division,dots,rectangle,special
 from verify import calc,question_value,verify_week
 from render import task_html,inline,student_body,answers_body
@@ -49,7 +49,7 @@ class EngineTests(unittest.TestCase):
         grid=ET.fromstring(special('[КЛЕТКИ 3×3]'));self.assertEqual(len(grid.findall('.//{http://www.w3.org/2000/svg}path')),8)
         with self.assertRaises(ValueError):division(15,0)
     def test_dot_captions_have_two_lines(self):
-        d=self.week.days[0];t=next(b for s in d.sections for b in s.blocks if b.number==2);n=len(parts(t.text)[1]);markup=task_html(d,t,WEEK)
+        d=self.week.days[0];t=Block('task','Сколько точек? а) [ТОЧКИ 4×7] б) [ТОЧКИ 6×3]',2);n=len(parts(t.text)[1]);markup=task_html(d,t,WEEK)
         self.assertEqual(markup.count('class="dot-response-line"'),n*2);self.assertEqual(markup.count('Поверни лист:'),n)
     def test_bonus_and_typography(self):
         self.assertIn('<sup>10</sup>',inline('2¹⁰'));self.assertIn('v<sub>1</sub>',inline('v<sub>1</sub>'))
