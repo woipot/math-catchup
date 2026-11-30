@@ -93,7 +93,7 @@ def audit_student_layout(week,layout):
     checks=layout['checks']
     blocks=[b for day in week.days for section in day.sections for b in section.blocks]
     expected_tables=sum(len(re.findall(r'^\|(?:\s*:?-{3,}:?\s*\|)+\s*$',b.text,re.M)) for b in blocks)
-    expected_samples=sum(b.text.count('(образец)')+len(re.findall(r'^Образец:',b.text,re.M)) for b in blocks)
+    expected_samples=sum(b.text.count('(образец)')+len(re.findall(r'^Образец(?: проверки)?:',b.text,re.M)) for b in blocks)
     expected_topics=sum(b.kind=='theory' for b in blocks)
     for kind,expected in [('tables',expected_tables),('samples',expected_samples),('theory_topics',expected_topics)]:
         if len(checks[kind])!=expected:

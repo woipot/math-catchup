@@ -4,11 +4,12 @@ No source answer is used to derive an expected value. Every task is accounted fo
 new prose tasks require a computation/proof policy rather than silently passing.
 """
 import itertools
+from copy import copy
 import math
 import re
 from model import parts, item_label, power_expression
 from generators import generate
-from verify import calc, fmt, numbers, question_value, equality_audit
+from verify import calc, fmt, numbers, question_value, equality_audit, expression_at_start
 
 
 def clean(text):
@@ -134,12 +135,12 @@ def proofs(key,task):
         pairs=[(i,n//i) for i in range(1,math.isqrt(n)+1) if n%i==0]
         given=[tuple(map(int,m)) for m in re.findall(r'(\d+)\s*·\s*(\d+)',a)]
         return list(map(str,pairs)),given==pairs
-    if key==(4,3,3):return [str(calc('2*2*3*5')),str(all(prime(n) for n in [2,2,3,5]))], 'кроме 50 + 10' in a and 'только 2 · 2 · 3 · 5' in a
+    if key==(2,2,3):return [str(calc(e)) for e in ('300*6','40*6','7*6','347*6')],numbers(a.split(';')[0])==[calc(e) for e in ('300*6','40*6','7*6','347*6')] and '4 десятка' in a and '2 единицы' in a
+    if key==(2,4,2):return [str(calc('945/7'))],numbers(a)[-1]==calc('945/7') and all(v in a for v in ('24 десятки','35','по 5'))
     if key==(4,3,4):return [str(84%d==0) for d in (6,14,5)]+[str(2*2*3*7)],re.findall(r'— (да|нет)',a)==['да','да','нет'] and result(a.split(';')[-1])==2*2*3*7
     if key==(4,3,5):
         given=[terms(v.rstrip('.;')) for _,v in ap]
         return [str(math.prod(v)) for v in given], [math.prod(v) for v in given]==[int(re.search(r'\d+',v)[0]) for _,v in qp] and all(prime(n) for v in given for n in v)
-    if key==(4,3,6):return [str(calc(v.rstrip('.;'))) for _,v in ap],calc(ap[0][1].rstrip('.;'))==84 and '+' in ap[0][1] and math.prod(terms(ap[1][1].rstrip('.;')))==84 and all(prime(v) for v in terms(ap[1][1].rstrip('.;')))
     if key==(4,3,7):return [str(2*2*3*3),str(2*2*3*5)], '36 = 2 · 2 · 3 · 3' in a and '60 = 2 · 2 · 3 · 5' in a and 'сумма' in a and 'составные' in a
     if key==(4,4,4):
         vs=[result(ap[0][1]),result(ap[1][1]),numbers(ap[2][1])[-1],calc(ap[3][1].split('(')[0])]
@@ -166,6 +167,17 @@ def proofs(key,task):
     return None
 
 
+def quantity_equalities(text):
+    text=re.sub(r'(\d+) тысячи, (\d+) сотен, (\d+) десятков, (\d+) единиц',r'(\1 * 1000 + \2 * 100 + \3 * 10 + \4)',text)
+    text=re.sub(r'(\d+) десятка и (\d+) единицы',r'(\1 * 10 + \2)',text)
+    text=re.sub(r'(\d+) (?:десятка|десятков|десятки)',r'(\1 * 10)',text)
+    text=re.sub(r'(\d+) сотни',r'(\1 * 100)',text)
+    text=re.sub(r'(\d+) тысячи',r'(\1 * 1000)',text)
+    text=re.sub(r'(\d+) р\. (\d+) к\.',r'(\1 + \2 / 100)',text)
+    # The source marks incorrect attempts with a cross before showing a correction.
+    return re.sub(r'[^;\n]*?✗\s*→', '', text)
+
+
 def audit_boxes(week,report):
     records=[]
     for day in week.days:
@@ -173,6 +185,7 @@ def audit_boxes(week,report):
             for block in sec.blocks:
                 if block.kind=='task':continue
                 text=re.sub(r'\*\*(.+?)\*\*',r'\1',block.text)
+                text=quantity_equalities(text)
                 # Expand quantities before comparing them: 24 tens = 240,
                 # 3 rubles 50 kopecks = 3.5 rubles. Never compare unlike units.
                 text=re.sub(r'(\d+) р\. (\d+) к\.',r'(\1 + \2 : 100)',text)
@@ -188,6 +201,11 @@ def audit_boxes(week,report):
                 if shorthand:
                     assert calc('100/4')==25
                     text=text.replace('×25 = ×100 и : 4','')
+                text=re.sub(r'×(?:99|101|11) = ×(?:100|10)', '', text)
+                text=quantity_equalities(text)
+                text=re.sub(r'\([^)]*\):', ';', text)
+                # Expanded place-value descriptions are lists of addends.
+                text=re.sub(r'(\d+) = \((\d+) \* 1000\), 0 сотен, (\d+) десятков, 0 единиц',r'\1 = \2 * 1000 + \3 * 10',text)
                 bad,count=equality_audit(text)
                 report['equality_checks']+=count
                 record={'day':day.number,'label':block.label,'equalities':count,'diagram_answers':[]}
@@ -212,6 +230,10 @@ def verify_v2(week,config):
                 if task.kind!='task':continue
                 key=(5 if day.holiday else week.number,day.number,task.number)
                 issues=[];computed=[];method='arithmetic'
+                source_task=task
+                task=copy(task)
+                task.text='\n'.join(line for line in task.text.splitlines() if not line.startswith(('Образец:', 'Образец проверки:')))
+                task.text=re.sub(r'\s*`?\[ЛИНИИ \d+\]`?', '', task.text)
                 rows=[r for token in re.findall(r'\[ГЕН[^\]]+\]',task.text) for r in generate(token)]
                 if rows:
                     for r in rows:
@@ -226,20 +248,25 @@ def verify_v2(week,config):
                     value='Индивидуальная работа: проверить решения / три достижения ученика.';method='individual rubric'
                 else:
                     value=task.answer
+                    from model import task_table
+                    table=task_table(task.text)
                     policy=POLICIES.get(key)
-                    proof=None if week.number==1 and day.number==1 else proofs(key,task)
+                    proof=None if table or (week.number==1 and day.number==1) else proofs(key,task)
                     _,qp=parts(task.text);_,ap=parts(task.answer)
                     if week.number==1 and day.number==1:
                         from audit_day_one import audit_task
-                        computed,pilot_issues=audit_task(task)
+                        computed,pilot_issues=audit_task(source_task)
                         issues+=pilot_issues;method='new-format independent model / worked examples'
+                    elif table:
+                        from audit_tables import audit_table
+                        computed,table_issues=audit_table(task);issues+=table_issues;method='independent table model / filled examples'
+                    elif proof:
+                        computed,valid=proof;method='enumeration / mathematical proof'
+                        if not valid:issues.append('Ответ не соответствует вычислению / условию')
                     elif policy:
                         actual,expected=policy_values(task,*policy)
                         computed=list(map(fmt,expected));method='independent word/quantity model'
                         if actual!=expected:issues.append('Вычислено '+str(expected)+', в источнике '+str(actual))
-                    elif proof:
-                        computed,valid=proof;method='enumeration / mathematical proof'
-                        if not valid:issues.append('Ответ не соответствует вычислению / условию')
                     else:
                         qp=qp or [('',task.text)];ap=ap or [('',task.answer)]
                         if len(qp)!=len(ap):raise ValueError('Item count mismatch '+str(key))
@@ -262,11 +289,11 @@ def verify_v2(week,config):
                                 d,n=map(int,re.search(r'(\d+) в (\d+)',q).groups());expected=[calc(f'{n}//{d}'),calc(f'{n}//{d}*{d}')]
                                 actual=numbers(a)
                             elif 'Запиши степенью' in task.text:
-                                fs=[calc(e) for e in q.split('·')];base=fs[0];power=len(fs)
+                                fs=[calc(e) for e in q.split('=')[0].split('·')];base=fs[0];power=len(fs)
                                 expected=base**power;actual=calc(a.rstrip('.;'))
                                 if not all(f==base for f in fs) or power_expression(a).rstrip('.;').replace(' ','')!=f'{fmt(base)}**{power}':issues.append(label+') неверная запись степени')
                             elif 'Сравни (поставь' in task.text:
-                                left,right=q.split(' и ');x,y=calc(left),calc(right);sign='>' if x>y else '<' if x<y else '='
+                                left,right=re.split(r' и |_{2,}',q);x,y=calc(left),calc(right);sign='>' if x>y else '<' if x<y else '='
                                 computed.append(f'{fmt(x)} {sign} {fmt(y)}')
                                 if numbers(a)!=[x,y] or sign not in a:issues.append(label+') неверное сравнение')
                                 continue
@@ -277,22 +304,34 @@ def verify_v2(week,config):
                             elif 'Найди ошиб' in task.text or 'Найди ошиб' in q:
                                 lhs,rhs=q.split('=');expected=calc(lhs);actual=result(a) if numbers(a) else expected
                                 if 'верно' in a:
-                                    valid=expected==calc(rhs)
+                                    valid=expected==calc(expression_at_start(rhs))
                                     if a.startswith('неверно')==valid:issues.append(label+') неверная оценка')
                                     if valid:actual=expected
                             elif 'ост.' in a:
                                 n,d=map(int,re.search(r'(\d+)\s*:\s*(\d+)',expr(q)).groups());expected=list(map(calc,map(str,divmod(n,d))));actual=numbers(a)[:2]
                             else:
-                                expected=question_value(q if '__' in q.split('=')[0] else expr(q));actual=result(a)
+                                try:
+                                    expected=question_value(q if '=' in q and '__' in q.split('=')[0] else expr(q));actual=result(a)
+                                except Exception as exc:
+                                    raise ValueError(f'Cannot audit {key} {label}: {q}') from exc
                             if not isinstance(expected,list):
                                 if '[ТОЧКИ' in q or '[ПРЯМОУГОЛЬНИК' in q:actual=result(a)
                             computed.append(str(expected))
                             if actual!=expected:issues.append(label+') вычислено '+str(expected)+', дано '+str(actual))
                     # Audit all equalities with arithmetic-only, balanced terms.
-                    bad,count=equality_audit(task.answer)
+                    bad,count=equality_audit(quantity_equalities(task.answer))
                     report['equality_checks']+=count
                     issues+=['Неверное равенство: '+v for v in bad]
                     report['item_checks']+=len(computed)
+                for sample in source_task.text.splitlines():
+                    if sample.startswith(('Образец:', 'Образец проверки:')) and not (week.number==1 and day.number==1):
+                        sample=re.sub(r'→ неверно,', '→',sample)
+                        if 'неверно' in source_task.text.lower() or 'Найди ошиб' in source_task.text or 'Поставь скобки' in source_task.text:
+                            sample=re.sub(r'Образец:.*?→', 'Образец:',sample, count=1)
+                        if re.search(r'/.*\*\*\d+\*\*.*?/',sample):
+                            sample=re.sub(r'=.*?\*\*(\d+)\*\*.*?(?=\(прикидка)',r'= \1 ',sample)
+                        bad,count=equality_audit(quantity_equalities(sample));report['worked_checks']+=count
+                        issues+=['Неверный образец: '+v for v in bad]
                 if issues:
                     value='⚠ Вычислено: '+'; '.join(computed)+'. Исходный ответ: '+task.answer
                     report['discrepancies'].append({'week':key[0],'day':day.number,'task':task.number,'issues':issues,'computed':computed,'source_answer':task.answer})

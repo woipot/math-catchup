@@ -1,2 +1,2 @@
 """Version 2 layout; wording is read from the protected Markdown."""
-WEEK = {'number': 1, 'source': '2026-12_Декабрь/Неделя_1_содержание.md', 'version': 2, 'notebook': True, 'day_pages': {1: (4, 5)}, 'task_layout': {(1, 3): {'columns': 1}, (1, 6): {'columns': 1}, (1, 9): {'columns': 3}, (3, 3): {'columns': 2}, (3, 4): {'columns': 2, 'lines': 1}, (4, 3): {'columns': 2, 'lines': 1}, (5, 3): {'columns': 1, 'lines': 2}}}
+WEEK = {'number': 1, 'source': '2026-12_Декабрь/Неделя_1_содержание.md', 'version': 2, 'notebook': True, 'day_pages': {1: (2, 6)}, 'task_layout': {(1, 3): {'columns': 1}, (1, 6): {'columns': 1}, (1, 9): {'columns': 3}, (3, 3): {'columns': 2}, (3, 4): {'columns': 2, 'lines': 1}, (4, 3): {'columns': 2, 'lines': 1}, (5, 3): {'columns': 1, 'lines': 2}}}

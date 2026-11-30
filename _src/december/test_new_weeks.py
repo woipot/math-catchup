@@ -71,7 +71,7 @@ class NewWeekTests(unittest.TestCase):
         from render import task_html,student_body
         w=load(W3);d=w.days[2];t=next(t for s in d.sections for t in s.blocks if t.number==5)
         markup=task_html(d,t,W3)
-        self.assertEqual(markup.count('<td></td>'),15);self.assertIn('n<sup>2</sup>',markup)
+        self.assertEqual(markup.count('<td></td>'),13);self.assertEqual(markup.count('square-sample'),2);self.assertIn('n<sup>2</sup>',markup)
         w=load(W4);d=w.days[2];t=next(t for s in d.sections for t in s.blocks if t.number==5)
         self.assertEqual(task_html(d,t,W4).count('class="writing-lines"'),len(parts(t.text)[1]))
         self.assertIn('Всего',student_body(w,W4));self.assertIn('/25',student_body(w,W4));self.assertNotIn('/26',student_body(w,W4))

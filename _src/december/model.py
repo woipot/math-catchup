@@ -174,7 +174,26 @@ def markdown_table(text):
 def day_page_range(day, config):
     if day.holiday or config.get('holiday'):
         return 1, 1
-    return tuple(config.get('day_pages', {}).get(day.number, (2, 3)))
+    return tuple(config.get('day_pages', {}).get(day.number, (2, 6)))
+
+
+def task_table(text):
+    """Keep every source column, including a label-only (empty) first cell."""
+    lines = [line for line in text.splitlines() if line.strip().startswith('|')]
+    if not lines:
+        return None
+    headers, values = markdown_table('\n'.join(lines))
+    rows = []
+    for cells in values:
+        sample = any('(образец)' in cell.lower() for cell in cells)
+        match = re.match(r'^([а-яё]|\d+)\)\s*', cells[0])
+        label = match[1] if match else ''
+        cells = list(cells)
+        if match:
+            cells[0] = cells[0][match.end():]
+        rows.append({'label': label, 'sample': sample, 'cells': cells,
+                     'blanks': [] if sample else [i for i, c in enumerate(cells) if not c.strip()]})
+    return {'headers': headers, 'rows': rows}
 
 
 def parts(text):

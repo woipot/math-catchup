@@ -44,7 +44,7 @@ def expression_at_start(text):
 
 def question_value(text):
     text = text.strip().splitlines()[0]
-    if "__" in text.split("=",1)[0]:
+    if '=' in text and "__" in text.split("=",1)[0]:
         left,right = text.split("=",1)
         right = expression_at_start(right)
         a,op,b = re.match(r"\s*([\d ,]+|_+)\s*([·×:])\s*([\d ,]+|_+)",left).groups()

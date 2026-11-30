@@ -22,13 +22,14 @@ class DayFormatTests(unittest.TestCase):
         section=next(s for s in self.day.sections if s.title.startswith('Теория'))
         self.assertEqual(len(section.blocks),7)
         self.assertTrue(all(b.kind=='theory' for b in section.blocks))
-        body=student_body(self.week,WEEK)
+        from dataclasses import replace
+        body=student_body(replace(self.week,days=[self.day]),WEEK)
         self.assertEqual(body.count('class="unit theory-unit"'),7)
         self.assertEqual(body.count('class="theory-topic"'),7)
         self.assertIn('<em>Прочитай внимательно',body)
         self.assertIn('<h3>Как называются числа.</h3>',body)
         self.assertIn('<figcaption>3 ряда по 5 точек: 3 · 5 = 15.</figcaption>',body)
-        self.assertIn('data-min="4" data-max="5"',body)
+        self.assertIn('data-min="2" data-max="6"',body)
 
     def test_tables_keep_empty_cells_examples_and_dot_arrays(self):
         for n in (2,4,5,7):

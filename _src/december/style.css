@@ -1,7 +1,7 @@
 @page { size: A4 portrait; margin: 14mm; }
 * { box-sizing: border-box; }
 html,body { margin:0; padding:0; }
-body { font-family: "Helvetica Neue", Arial, sans-serif; font-size:13.5px; line-height:1.37; color:#202326; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+body { font-family: Arial, sans-serif; font-size:13.5px; line-height:1.37; color:#202326; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
 .page { width:182mm; height:268.4mm; position:relative; break-after:page; page-break-after:always; padding-bottom:27px; }
 .page:last-child { break-after:auto; page-break-after:auto; }
 .page-content { width:100%; display:flow-root; }
@@ -169,3 +169,8 @@ sup,sub { font-size:75%; line-height:0; }
 .task > p { margin:6px 0; }
 .solution { margin-top:8px; }
 .solution b { font-size:12px; font-weight:500; }
+.answer-series { white-space:nowrap; }
+.task-title .blank { width:42px; }
+.square-sample { background:#f1f2f3; color:#5b6369; }
+.square-sample small { display:block; font-size:7px; }
+.math-mark { display:inline-block!important; vertical-align:middle; zoom:1!important; margin:0 2px!important; }

@@ -10,80 +10,7 @@ from specials import special, multiplication_table, work_table
 HERE=Path(__file__).resolve().parent
 
 
-def inline(text,filled=False,notebook=False):
-    text=text.replace('`','')
-    # Physical lines replace the source placeholders; do not alter numerical text.
-    pieces=re.split(r'(\[[^\]]+\])',text)
-    result=[]
-    for piece in pieces:
-        if piece.startswith('['):
-            result.append(special(piece,filled,notebook))
-            continue
-        piece=math_markup(html.escape(piece.replace('×','·')))
-        piece=re.sub(r'\*\*(.+?)\*\*',r'<b>\1</b>',piece)
-        piece=re.sub(r'(?<!\*)\*([^*]+)\*(?!\*)',r'<em>\1</em>',piece)
-        piece=re.sub(r'([vS])([₀₁₂₃₄₅₆₇₈₉]+)',lambda m:m[1]+'<sub>'+m[2].translate(str.maketrans('₀₁₂₃₄₅₆₇₈₉','0123456789'))+'</sub>',piece)
-        piece=re.sub(r'_{2,}(?:\s*[·:=]\s*_{2,})+',r'<span class="answer-expression">\g<0></span>',piece)
-        piece=re.sub(r'_{2,}',lambda m:'<span class="blank'+(' short' if len(m[0])==2 else ' long' if len(m[0])>=6 else '')+'"></span>',piece)
-        result.append(piece)
-    return ''.join(result)
-
-
-def source_table(text):
-    headers, rows = markdown_table(text)
-    result = '<table class="source-table"><thead><tr>' + ''.join('<th scope="col">'+inline(c)+'</th>' for c in headers) + '</tr></thead><tbody>'
-    for row in rows:
-        sample = any('(образец)' in c.lower() for c in row)
-        result += '<tr'+(' class="sample-row"' if sample else '')+'>'
-        for cell in row:
-            value = inline(re.sub(r'\s*\(образец\)', '', cell, flags=re.I))
-            if '(образец)' in cell.lower():
-                value += '<small class="sample-label">образец</small>'
-            result += '<td'+(' class="answer-cell"' if not cell else '')+'>'+value+'</td>'
-        result += '</tr>'
-    return result + '</tbody></table>'
-
-
-def prose(text, notebook=False):
-    """Render source paragraphs, tables, examples and labelled writing space as blocks."""
-    result=[]
-    rows=text.splitlines()
-    i=0
-    while i<len(rows):
-        line=rows[i].strip(); i+=1
-        if not line: continue
-        if line.startswith('|'):
-            table=[line]
-            while i<len(rows) and rows[i].strip().startswith('|'):
-                table.append(rows[i]); i+=1
-            result.append(source_table('\n'.join(table)))
-        elif line.startswith('Образец:'):
-            result.append('<div class="worked-sample"><b>Образец:</b> '+inline(line.split(':',1)[1].strip(),notebook=notebook)+'</div>')
-        elif line.startswith('Решение:'):
-            result.append('<div class="solution"><b>Решение:</b>'+inline(line.split(':',1)[1].strip(),notebook=notebook)+'</div>')
-        elif line.startswith('· '):
-            bullets=[line[2:]]
-            while i<len(rows) and rows[i].startswith('· '):
-                bullets.append(rows[i][2:]); i+=1
-            result.append('<ul class="theory-list">'+''.join('<li>'+inline(b)+'</li>' for b in bullets)+'</ul>')
-        elif re.match(r'`?\[ТОЧКИ[^\]]+\]`?',line):
-            token=re.match(r'`?(\[ТОЧКИ[^\]]+\])`?\s*(.*)',line)
-            result.append('<figure class="theory-figure">'+special(token[1])+'<figcaption>'+inline(token[2])+'</figcaption></figure>')
-        elif re.match(r'`?\[',line):
-            result.append(inline(line,notebook=notebook))
-        else:
-            result.append('<p>'+inline(line,notebook=notebook)+'</p>')
-    return ''.join(result)
-
-
-def theory(block):
-    return '<div class="theory-topic">'+('<h3>'+inline(block.label)+'</h3>' if block.label else '')+prose(block.text)+'</div>'
-
-
-def student_text(text):
-    # Editorial layout hints belong in the renderer, never on the student's sheet.
-    text=re.sub(r'\([^()]*\b(?:пропуска-строки|сетка 4 колонки|клетчатые места|на пункт)[^()]*\)', '', text)
-    return text
+from content_html import inline, source_table, prose, theory, student_text
 
 
 def lines(count):
@@ -119,9 +46,12 @@ def task_html(day,task,config):
     points=re.search(r'Баллы:.*?Всего ___ /\d+',task.text)
     if notebook:
         text=re.sub(r'\n(?:Строка|Внизу):.*','',text)
-    samples=[line for line in text.splitlines() if line.startswith('Образец:')]
-    text='\n'.join(line for line in text.splitlines() if not line.startswith('Образец:'))
+    samples=[line for line in text.splitlines() if line.startswith(('Образец:', 'Образец проверки:'))]
+    text='\n'.join(line for line in text.splitlines() if line not in samples)
+    trailing=[line for line in text.splitlines() if re.fullmatch(r'`?\[ЛИНИИ \d+\]`?',line.strip())]
+    text='\n'.join(line for line in text.splitlines() if line not in trailing)
     def handwriting(value,label=''):
+        if '[ЛИНИИ' in value: return ''
         count=hints.get('item_lines',{}).get(label,hints.get('lines',0))
         if not count and '[ЛИНИИ' not in value:
             specified=re.search(r'по (\d+) лини[ия]',task.text)
@@ -133,7 +63,7 @@ def task_html(day,task,config):
         body=prose(remainder,notebook)
     elif 'Таблица квадратов' in text:
         intro=text.split('—')[0]+' — заполни.'
-        body='<table class="squares-table"><tr><th>n</th>'+''.join(f'<th>{n}</th>' for n in range(1,16))+'</tr><tr><th>n<sup>2</sup></th>'+''.join('<td></td>' for _ in range(15))+'</tr></table>'
+        body='<table class="squares-table"><tr><th>n</th>'+''.join(f'<th>{n}</th>' for n in range(1,16))+'</tr><tr><th>n<sup>2</sup></th>'+''.join('<td class="square-sample">'+str(n*n)+'<small>образец</small></td>' if n<=2 else '<td></td>' for n in range(1,16))+'</tr></table>'
     elif hints.get('table'):
         table=hints['table']
         intro=re.sub(r'\s*\((?:Таблица:|столбцы:).*?\)\.?','',text,flags=re.S) if table['kind']!='price' else text
@@ -201,6 +131,7 @@ def task_html(day,task,config):
         # The source's score instruction is rendered as the actual writing field.
         if score:
             body+='<div class="score">Правильно: <span class="blank short"></span> из '+score[1]+'</div>'
+    body+=''.join(prose(line,notebook) for line in trailing)
     if points: body+='<div class="score">'+inline(points[0])+'</div>'
     body=''.join(prose(sample,notebook) for sample in samples)+body
     return f'<div class="task" data-task="{task.number}"><div class="task-title"><strong>{task.number}.</strong> '+inline(intro)+'</div>'+body+'</div>'
@@ -403,15 +334,17 @@ pages.forEach((page,i)=>{
     const tops=[];
     while(walker.nextNode()) {
       if(!walker.currentNode.textContent.trim())continue;
+      if(walker.currentNode.parentElement.closest('sup,sub'))continue;
       const range=document.createRange();range.selectNodeContents(walker.currentNode);
       for(const r of range.getClientRects())if(r.width&&r.height&&!tops.some(y=>Math.abs(y-r.top)<2))tops.push(r.top);
     }
-    const record={page:i+1,day:page.dataset.day,task:item.closest('[data-task]').dataset.task,text:item.textContent.trim(),line_count:tops.length};
+    if(!tops.length && item.querySelector('.blank'))tops.push(item.getBoundingClientRect().top);
+    const record={page:i+1,day:page.dataset.day,task:item.closest('[data-task]')?.dataset.task||null,text:item.textContent.trim(),line_count:tops.length};
     checks[item.matches('[data-nowrap]')?'nowrap_items':'blank_expressions'].push(record);
     if(tops.length!==1||getComputedStyle(item).whiteSpace!=='nowrap')errors.push('Split answer item on page '+(i+1)+': '+record.text);
   }
   for(const sample of page.querySelectorAll('.worked-sample')) {
-    if(!sample.querySelector('b')||!sample.textContent.startsWith('Образец:'))errors.push('Unmarked worked example on page '+(i+1));
+    if(!sample.querySelector('b')||!sample.textContent.startsWith('Образец'))errors.push('Unmarked worked example on page '+(i+1));
     checks.samples.push({page:i+1,task:sample.closest('[data-task]').dataset.task,kind:'line'});
   }
   for(const topic of page.querySelectorAll('.theory-topic')) {
