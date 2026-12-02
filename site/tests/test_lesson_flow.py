@@ -135,6 +135,23 @@ def test_paper_submission_requires_photo_and_stays_paper(lesson):
         assert not list(db.scalars(select(Attempt)))
 
 
+def test_calendar_shows_first_attempt_accuracy_after_submission(lesson):
+    c=lesson.client;token=login_as(c);choose(lesson,token,'site')
+    first,second=lesson.work.items
+    headers={'X-CSRF-Token':token}
+    for item,values,correct in [(first,['0'],0),(first,first.expected,1),(second,second.expected,1)]:
+        response=c.post('/api/item/'+item.id,headers=headers,json={'values':values})
+        assert response.json()['correct']==correct
+    assert 'cal-score' not in c.get('/today?month=2026-12').text
+    assert submit(lesson,token).status_code==303
+    for path in ('/today','/tutor/student/2'):
+        if path.startswith('/tutor'):
+            c.cookies.clear();login_as(c,'tutor')
+        html=c.get(path+'?month=2026-12').text
+        assert 'class="cal-score has-errors">50&nbsp;%</strong>' in html
+        assert '<small>45 мин</small>' in html
+
+
 def test_day_photos_max_ten_compressed_and_owned(lesson):
     c=lesson.client;token=login_as(c);choose(lesson,token)
     assert photo(lesson,token,10).status_code==200
@@ -164,10 +181,12 @@ def test_day_pdf_auth_access_missing_and_no_answer_filename(lesson):
 
 def test_marks_queue_all_items_once_and_feed_accuracy_and_feedback(lesson):
     c=lesson.client;token=login_as(c);choose(lesson,token);photo(lesson,token);submit(lesson,token)
+    assert 'Ждёт оценки' in c.get('/today?month=2026-12').text
     path=f'/tutor/student/2/paper/{lesson.work.id}'
     assert c.post(path,data={'csrf':token,'result':'wrong'}).status_code==403
     c.cookies.clear();token=login_as(c,'tutor')
     assert lesson.day.id in c.get('/tutor').text
+    calendar='/tutor/student/2?month=2026-12'
     for _ in range(2):
         assert c.post(path,data={'csrf':token,'result':'wrong','comment':'Проверь обратным действием'},follow_redirects=False).status_code==303
     with Session() as db:
@@ -175,7 +194,9 @@ def test_marks_queue_all_items_once_and_feed_accuracy_and_feedback(lesson):
         reviews=list(db.scalars(select(Review)));assert {r.item_id for r in reviews}=={i.id for i in lesson.work.items}
         stats=services.progress(db,2,'2026-12')
         assert stats['sources']['Бумага, проверка репетитора']=={'correct':0,'total':2}
+    assert 'class="cal-score has-errors">0&nbsp;%</strong>' in c.get(calendar).text
     assert c.post(path,data={'csrf':token,'result':'partial','comment':'Уже лучше'},follow_redirects=False).status_code==303
+    assert 'class="cal-score has-errors">50&nbsp;%</strong>' in c.get(calendar).text
     with Session() as db: assert services.progress(db,2,'2026-12')['sources']['Бумага, проверка репетитора']=={'correct':1,'total':2}
     c.cookies.clear();login_as(c)
     html=c.get('/day/'+lesson.day.id).text

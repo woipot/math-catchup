@@ -64,3 +64,8 @@
 .task-hint { padding:10px 14px; border-left:3px solid #8394a3; }
 .block-navigation { flex-wrap:wrap; }
 .math-mark { display:inline-block!important; vertical-align:middle; margin:0 2px; }
+.cal-score { display:block; font-size:12px; font-variant-numeric:tabular-nums; }
+.cal-score.has-errors { color:#8a501b; }
+@media(max-width:480px) {
+  .cal-score { font-size:10px; }
+}

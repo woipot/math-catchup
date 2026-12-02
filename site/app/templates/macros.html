@@ -5,5 +5,42 @@
 <div class="item-card" id="{{ item.id }}"><div class="item-question">{% if item.label %}<span class="item-label">{{ item.label }})</span>{% endif %}<div>{{ item.text|math|safe }}</div></div>{% if item.written %}<p class="paper-note">Реши на бумаге и введи итог. Фото можно прикрепить ниже.</p>{% endif %}<form class="answer-form" data-endpoint="{{ '/api/review/' ~ review_id if review_id else '/api/item/' ~ item.id }}" data-kind="{{ item.kind }}" {% if state.done %}data-done="true"{% endif %}>{{ fields(item,state.value or []) }}<div class="answer-actions"><button class="button small {% if state.done %}secondary{% else %}primary{% endif %}" {% if state.done %}disabled{% endif %}>{{ 'Сохранено' if state.done else ('Попробовать ещё' if state.count else 'Проверить' if item.kind!='manual' else 'Отправить репетитору') }}</button><span class="answer-status {% if state.correct==1 %}good{% elif state.correct==0 %}bad{% endif %}" role="status">{% if state.count %}{{ '✓ Верно' if state.correct==1 else ('Проверит репетитор' if state.correct==none else '✗ Попробуй ещё раз' if not state.done else '✗ Разберём ошибку') }}{% endif %}</span></div><p class="solution" {% if not state.solution %}hidden{% endif %}>{{ 'Правильный ответ: ' ~ state.solution if state.solution else '' }}</p>{% if state.comment %}<p class="tutor-comment"><strong>Репетитор:</strong> {{ state.comment }}</p>{% endif %}</form></div>
 {% endmacro %}
 {% macro calendar(p, tutor_id=None) %}
-<div class="calendar-legend"><span><i class="legend-dot done"></i> Сдано</span><span><i class="legend-dot partial"></i> Частично</span><span><i class="legend-dot missed"></i> Пропуск</span></div><div class="calendar"><div class="weekday">Пн</div><div class="weekday">Вт</div><div class="weekday">Ср</div><div class="weekday">Чт</div><div class="weekday">Пт</div><div class="weekday">Сб</div><div class="weekday">Вс</div>{% for cell in p.calendar %}{% if not cell %}<div class="calendar-empty"></div>{% else %}<div class="calendar-cell {% if cell.date==today %}is-today{% endif %}"><span class="calendar-date">{{ cell.number }}</span>{% for r in cell.rows %}<a class="calendar-lesson {{ r.status }}" {% if tutor_id or r.available %}href="{{ '/tutor/student/' ~ tutor_id ~ '/day/' ~ r.day.id if tutor_id else '/day/' ~ r.day.id }}"{% endif %} title="{{ r.day.title }} · {{ r.count }}/{{ r.total }}"><span class="cal-title">{{ 'Каникулы' if r.day.week==5 else 'Н' ~ r.day.week ~ ' · Д' ~ r.day.number }}</span><small>{{ r.log.minutes ~ ' мин' if r.log and r.log.submitted else '✓' if r.status=='done' else r.count ~ '/' ~ r.total if r.status=='partial' else 'Пропуск' if r.status=='missed' else 'Закрыто' if not r.available else 'Открыто' }}</small></a>{% endfor %}</div>{% endif %}{% endfor %}</div>
+<div class="calendar-legend">
+  <span><i class="legend-dot done"></i> Сдано</span>
+  <span><i class="legend-dot partial"></i> Частично</span>
+  <span><i class="legend-dot missed"></i> Пропуск</span>
+</div>
+<div class="calendar">
+  {% for weekday in ('Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс') %}
+    <div class="weekday">{{ weekday }}</div>
+  {% endfor %}
+  {% for cell in p.calendar %}
+    {% if not cell %}
+      <div class="calendar-empty"></div>
+    {% else %}
+      <div class="calendar-cell {% if cell.date==today %}is-today{% endif %}">
+        <span class="calendar-date">{{ cell.number }}</span>
+        {% for r in cell.rows %}
+          {% set submitted = r.log and r.log.submitted %}
+          {% set paper = r.log and r.log.mode=='paper' %}
+          <a class="calendar-lesson {{ r.status }}"
+             {% if tutor_id or r.available %}href="{{ '/tutor/student/' ~ tutor_id ~ '/day/' ~ r.day.id if tutor_id else '/day/' ~ r.day.id }}"{% endif %}
+             title="{{ r.day.title }}{% if r.accuracy is not none %} · {{ 'По проверенным пунктам на бумаге' if paper else 'Верно с первой попытки среди проверенных пунктов' }}: {{ r.accuracy }} %{% else %} · {{ r.count }}/{{ r.total }}{% endif %}">
+            <span class="cal-title">{{ 'Каникулы' if r.day.week==5 else 'Н' ~ r.day.week ~ ' · Д' ~ r.day.number }}</span>
+            {% if submitted %}
+              {% if r.accuracy is not none %}
+                <strong class="cal-score{% if r.accuracy < 100 %} has-errors{% endif %}">{{ r.accuracy }}&nbsp;%</strong>
+              {% else %}
+                <small>{{ 'Ждёт оценки' if paper else 'Нет оценки' }}</small>
+              {% endif %}
+              {% if r.log.minutes is not none %}<small>{{ r.log.minutes }} мин</small>{% endif %}
+            {% else %}
+              <small>{{ r.count ~ '/' ~ r.total if r.status=='partial' else 'Пропуск' if r.status=='missed' else 'Закрыто' if not r.available else 'Открыто' }}</small>
+            {% endif %}
+          </a>
+        {% endfor %}
+      </div>
+    {% endif %}
+  {% endfor %}
+</div>
 {% endmacro %}
